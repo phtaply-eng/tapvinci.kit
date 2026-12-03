@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
+import { resolveAdminProfile } from '@/lib/admin-auth'
 
 // Dashboard auth is OFF unless explicitly enabled with ENFORCE_DASHBOARD_AUTH=true.
 const AUTH_ENFORCED = process.env.ENFORCE_DASHBOARD_AUTH === 'true'
@@ -34,9 +35,30 @@ export async function middleware(request: NextRequest) {
   // 2. Refresh the session (this triggers the client-side onAuthStateChange)
   const { data, error } = await supabase.auth.getUser()
 
-  // 3. Only apply the dashboard protection IF the env variable is true
+  const pathname = request.nextUrl.pathname
+
+  // 3. Only admin users can access /admin and /admin/* routes.
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    if (error || !data.user) {
+      const redirectUrl = request.nextUrl.clone()
+      redirectUrl.pathname = '/'
+      redirectUrl.search = ''
+      return NextResponse.redirect(redirectUrl)
+    }
+
+    const { isAdmin } = await resolveAdminProfile(supabase, data.user)
+
+    if (!isAdmin) {
+      const redirectUrl = request.nextUrl.clone()
+      redirectUrl.pathname = '/'
+      redirectUrl.search = ''
+      return NextResponse.redirect(redirectUrl)
+    }
+  }
+
+  // 4. Only apply the dashboard protection IF the env variable is true
   // AND the user is trying to access the dashboard.
-  if (AUTH_ENFORCED && request.nextUrl.pathname.startsWith('/dashboard')) {
+  if (AUTH_ENFORCED && pathname.startsWith('/dashboard')) {
     if (error || !data.user) {
       const redirectUrl = request.nextUrl.clone()
       redirectUrl.pathname = '/'

@@ -6,10 +6,32 @@ import { RotateCcw } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { SOCIALS_CONFIG } from '@/lib/profile-config'
 import { Field, VisibilityToggle, inputCls } from '@/components/dashboard/FormControls'
-import { deleteUserAction, resetViewsAsAdmin, toggleVipAction, updateOrderAction, createDemoAccountAction } from './actions'
+import { useAdmin } from '@/components/admin/AdminContext'
+import {
+  FULFILLMENT_STAGES,
+  PLAN_META as SHARED_PLAN_META,
+  formatDateTime as sharedFormatDateTime,
+  formatMoney,
+  getFulfillmentStatus,
+  getOrderNumber,
+  getOnboardingChecklist,
+  getPaymentStatus,
+  getPlanInfo,
+  getRawFulfillmentStatus,
+  isCardToPrint,
+  isDemoProfile,
+  type AdminCardRow,
+} from '@/lib/admin-helpers'
+import {
+  createDemoAccountAction,
+  deleteUserAction,
+  listAllCardsAction,
+  resetViewsAsAdmin,
+  toggleVipAction,
+  updateOrderAction,
+} from './actions'
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
-const AUTH_KEY = 'tapvinci_admin_ok'
 
 const THEME_NAMES: Record<string, string> = {
   gold: 'Black Gold',
@@ -216,69 +238,42 @@ function csvCell(v: unknown) {
 }
 
 const ORDER_PREFIX = 'TV'
-const PLAN_META = {
-  digital: { label: 'Digital Only', price: 399 },
-  card: { label: 'Card + Digital', price: 799 },
-} as const
+const PLAN_META = SHARED_PLAN_META
 const PACKAGES = {
   card: { label: PLAN_META.card.label, price: PLAN_META.card.price, note: 'Includes NFC card' },
   digital: { label: PLAN_META.digital.label, price: PLAN_META.digital.price, note: 'Landing page only' },
 } as const
 type PackageId = keyof typeof PACKAGES
-const LEGACY_CARD_PRICE = 899
 const PAY_OPTIONS = ['paid', 'pending', 'failed'] as const
 type PayStatus = (typeof PAY_OPTIONS)[number]
 const FUL_OPTIONS = ['pending', 'printing', 'shipped', 'completed', 'vip'] as const
 type FulStatus = (typeof FUL_OPTIONS)[number]
-const FUL_NEXT: Record<FulStatus, FulStatus | null> = { pending: 'printing', printing: 'shipped', shipped: 'completed', completed: null, vip: null }
-const MISSING_COLS = /package|payment_status|paid_at|fulfillment|fulfilled_at|is_active|deactivated_at|plan_tier|plan_amount|payment_method|is_demo/
+const MISSING_COLS = /package|payment_status|paid_at|fulfillment|fulfilled_at|is_active|deactivated_at|plan_tier|plan_amount|payment_method|is_demo|courier|tracking_number/
 
-const pkgOf = (p: Row): PackageId => (p.package === 'digital' ? 'digital' : 'card')
-const planTierOf = (p: Row): PackageId => {
-  const value = (p.plan_tier || '').toString().toLowerCase()
-  if (value === 'digital' || value === 'digital_only') return 'digital'
-  if (value === 'card' || value === 'card_digital') return 'card'
-  return pkgOf(p)
-}
-const amountOf = (p: Row) => {
-  const stored = Number(p.plan_amount)
-  if (Number.isFinite(stored) && stored > 0) return stored
-  // Orders created before plan_amount existed used the ₱899 card price.
-  if (!p.plan_tier && pkgOf(p) === 'card') return LEGACY_CARD_PRICE
-  return PLAN_META[planTierOf(p)].price
-}
-const planOf = (p: Row) => {
-  const tier = planTierOf(p)
-  return { tier, label: PLAN_META[tier].label, amount: amountOf(p) }
-}
-const payOf = (p: Row): PayStatus => (p.payment_status === 'pending' || p.payment_status === 'failed' ? p.payment_status : 'paid')
-const fulOf = (p: Row): FulStatus => (FUL_OPTIONS as readonly string[]).includes(p.fulfillment as string) ? (p.fulfillment as FulStatus) : 'pending'
+const planTierOf = (p: Row): PackageId => getPlanInfo(p).tier
+const amountOf = (p: Row) => getPlanInfo(p).amount
+const planOf = (p: Row) => getPlanInfo(p)
+const payOf = (p: Row): PayStatus => getPaymentStatus(p)
+const fulOf = (p: Row): FulStatus => getRawFulfillmentStatus(p)
+const pipelineFulOf = (p: Row) => getFulfillmentStatus(p)
 
 const PROTECTED_USERNAMES = ['shua', 'tapvinci', 'shuashushu']
-// VIP = demo/test account or admin account. Both are excluded from sales.
-const isDemo = (p: Row) => p.is_demo === true || p.is_admin === true
+const isDemo = (p: Row) => isDemoProfile(p)
 type DemoFilter = 'all' | 'real' | 'demo'
 const DEMO_BADGE_STYLE = { background: 'rgba(255,194,28,0.2)', color: '#FFC21C' } as const
 const VIP_FUL_STYLE = { background: 'rgba(255,194,28,0.2)', color: '#FFC21C', borderColor: 'rgba(255,194,28,0.35)' } as const
 const DEMO_PAY_STYLE = { background: '#1E1E1E', color: '#A1A1A1', borderColor: '#2A2A2A' } as const
 
 function orderNo(p: Row) {
-  let h = 0
-  const s = `${p.username}|${p.created_at || ''}`
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0
-  return `${ORDER_PREFIX}-${p.username.toUpperCase()}-${String(h % 1000000).padStart(6, '0')}`
+  return getOrderNumber(p)
 }
 
 function money(n: number) {
-  return '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatMoney(n)
 }
 
 function formatDateTime(v?: string | null) {
-  const d = parseDate(v)
-  if (!d) return '-'
-  const day = d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
-  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  return `${day} ${time}`
+  return sharedFormatDateTime(v)
 }
 
 function escapeHtml(v: unknown) {
@@ -309,14 +304,14 @@ table{width:100%;border-collapse:collapse;margin-top:28px}td,th{padding:10px 8px
 
 export default function AdminPage() {
   const router = useRouter()
-  const [isAuthed, setIsAuthed] = useState(false)
-  const [checked, setChecked] = useState(false)
+  const { authed: isAuthed, authChecked: checked, showDemos, markAuthed, logout: adminLogout } = useAdmin()
   const [password, setPassword] = useState('')
   const [authError, setAuthError] = useState('')
   const [pwSet, setPwSet] = useState<boolean | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
 
   const [profiles, setProfiles] = useState<Row[]>([])
+  const [cards, setCards] = useState<AdminCardRow[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [search, setSearch] = useState('')
@@ -333,6 +328,10 @@ export default function AdminPage() {
   const [qrUrl, setQrUrl] = useState('')
 
   const [receiptModal, setReceiptModal] = useState<{ isOpen: boolean, url: string, username: string } | null>(null)
+  const [shipModalProfile, setShipModalProfile] = useState<Row | null>(null)
+  const [shipCourier, setShipCourier] = useState('')
+  const [shipTracking, setShipTracking] = useState('')
+  const [shipBusy, setShipBusy] = useState(false)
 
   const [editingProfile, setEditingProfile] = useState<Row | null>(null)
   const [editForm, setEditForm] = useState<EditForm>(EMPTY_EDIT)
@@ -353,7 +352,7 @@ export default function AdminPage() {
   const [view, setView] = useState<'orders' | 'profiles'>('orders')
   const [oDraft, setODraft] = useState('')
   const [oQuery, setOQuery] = useState('')
-  const [payFilter, setPayFilter] = useState<'all' | 'paid' | 'pending' | 'completed' | 'deleted'>('all')
+  const [payFilter, setPayFilter] = useState<'all' | 'paid' | 'pending' | 'failed' | 'completed' | 'deleted'>('all')
   const [demoFilter, setDemoFilter] = useState<DemoFilter>('all')
   const [fulFilter, setFulFilter] = useState<'all' | FulStatus>('all')
   const [oSort, setOSort] = useState<'date' | 'amount'>('date')
@@ -369,10 +368,15 @@ export default function AdminPage() {
   const [demoResult, setDemoResult] = useState<{ username: string; email: string; password: string } | null>(null)
 
   useEffect(() => {
-    try {
-      if (sessionStorage.getItem(AUTH_KEY) === '1') setIsAuthed(true)
-    } catch {}
-    setChecked(true)
+    const params = new URLSearchParams(window.location.search)
+    const payParam = params.get('pay')
+    const fulParam = params.get('ful')
+    if (payParam === 'paid' || payParam === 'pending' || payParam === 'failed' || payParam === 'completed' || payParam === 'deleted') {
+      setPayFilter(payParam)
+    }
+    if (fulParam && (FUL_OPTIONS as readonly string[]).includes(fulParam)) {
+      setFulFilter(fulParam as FulStatus)
+    }
   }, [])
 
   useEffect(() => {
@@ -386,14 +390,14 @@ export default function AdminPage() {
 
   useEffect(() => {
     const onHash = () => setView(window.location.hash === '#profiles' ? 'profiles' : 'orders')
-    const onAuth = () => {
-      try { if (sessionStorage.getItem(AUTH_KEY) !== '1') { setIsAuthed(false); setProfiles([]) } } catch {}
-    }
     onHash()
     window.addEventListener('hashchange', onHash)
-    window.addEventListener('tv-admin-auth', onAuth)
-    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('tv-admin-auth', onAuth) }
+    return () => { window.removeEventListener('hashchange', onHash) }
   }, [])
+
+  useEffect(() => {
+    if (!isAuthed) setProfiles([])
+  }, [isAuthed])
 
   const showToast = (msg: string) => {
     setToast(msg)
@@ -411,6 +415,8 @@ export default function AdminPage() {
     }
     if (error) setLoadError(error.message)
     setProfiles((data as Row[]) || [])
+    const cardsRes = await listAllCardsAction().catch(() => ({ ok: false as const, error: 'Could not load cards' }))
+    if (cardsRes.ok) setCards(cardsRes.cards)
     setLoading(false)
   }, [])
 
@@ -446,10 +452,8 @@ export default function AdminPage() {
         body: JSON.stringify({ password }),
       })
       if (res.ok) {
-        setIsAuthed(true)
+        markAuthed()
         setPassword('')
-        try { sessionStorage.setItem(AUTH_KEY, '1') } catch {}
-        window.dispatchEvent(new Event('tv-admin-auth'))
       } else if (res.status === 401) {
         setAuthError('Wrong password.')
       } else {
@@ -464,16 +468,14 @@ export default function AdminPage() {
   }
 
   const logout = async () => {
-    setIsAuthed(false)
     setProfiles([])
-    try { sessionStorage.removeItem(AUTH_KEY) } catch {}
-    window.dispatchEvent(new Event('tv-admin-auth'))
-    try { await fetch('/api/admin/login', { method: 'DELETE' }) } catch {}
+    await adminLogout()
   }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     const list = profiles.filter((p) => {
+      if (!showDemos && isDemo(p)) return false
       if (!q) return true
       return [p.username, displayName(p), p.email, p.phone].some((v) => (v || '').toString().toLowerCase().includes(q))
     })
@@ -486,17 +488,18 @@ export default function AdminPage() {
       const bv = (sortKey === 'name' ? displayName(b) : sortKey === 'theme' ? themeLabel(b) : (b[sortKey] || '')).toString().toLowerCase()
       return av.localeCompare(bv) * dir
     })
-  }, [profiles, search, sortKey, sortAsc])
+  }, [profiles, search, sortKey, sortAsc, showDemos])
 
   const stats = useMemo(() => {
+    const scoped = showDemos ? profiles : profiles.filter((p) => !isDemo(p))
     const now = new Date()
-    const thisMonth = profiles.filter((p) => {
+    const thisMonth = scoped.filter((p) => {
       const d = parseDate(p.created_at)
       return d && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
     }).length
-    const withQR = profiles.filter((p) => p.gcash_qr_url || p.maya_qr_url).length
-    return { total: profiles.length, thisMonth, withQR }
-  }, [profiles])
+    const withQR = scoped.filter((p) => p.gcash_qr_url || p.maya_qr_url).length
+    return { total: scoped.length, thisMonth, withQR }
+  }, [profiles, showDemos])
 
   const reviewsStats = useMemo(() => {
     const total = reviews.length
@@ -941,22 +944,34 @@ export default function AdminPage() {
 
   const realClients = useMemo(() => activeProfiles.filter((p) => !isDemo(p)), [activeProfiles])
   const demoCount = useMemo(() => activeProfiles.filter(isDemo).length, [activeProfiles])
+  const effectiveDemoFilter: DemoFilter = showDemos ? demoFilter : 'real'
 
   const orderStats = useMemo(() => {
     const paid = realClients.filter((p) => payOf(p) === 'paid')
-    const scope = demoFilter === 'real' ? realClients : demoFilter === 'demo' ? activeProfiles.filter(isDemo) : activeProfiles
+    const scope =
+      effectiveDemoFilter === 'real'
+        ? realClients
+        : effectiveDemoFilter === 'demo'
+          ? activeProfiles.filter(isDemo)
+          : activeProfiles
     const byFul: Record<FulStatus, number> = { pending: 0, printing: 0, shipped: 0, completed: 0, vip: 0 }
-    scope.forEach((p) => { byFul[fulOf(p)] += 1 })
+    scope.forEach((p) => {
+      byFul[pipelineFulOf(p)] += 1
+    })
+    const deletedCount = showDemos
+      ? profiles.length - activeProfiles.length
+      : profiles.filter((p) => p.is_active === false && !isDemo(p)).length
     return {
       revenue: paid.reduce((sum, p) => sum + amountOf(p), 0),
       completed: paid.length,
+      toPrint: realClients.filter(isCardToPrint).length,
       sessions: realClients.length,
       pendingPay: realClients.filter((p) => payOf(p) === 'pending').length,
-      deleted: profiles.length - activeProfiles.length,
+      deleted: deletedCount,
       scopeCount: scope.length,
       byFul,
     }
-  }, [profiles, activeProfiles, realClients, demoFilter])
+  }, [profiles, activeProfiles, realClients, effectiveDemoFilter, showDemos])
 
   const orders = useMemo(() => {
     const q = oQuery.trim().toLowerCase()
@@ -970,14 +985,18 @@ export default function AdminPage() {
         if (inactive && !isPendingReceipt) return false
       }
 
-      if (demoFilter === 'real' && isDemo(p)) return false
-      if (demoFilter === 'demo' && !isDemo(p)) return false
+      if (!showDemos && isDemo(p)) return false
+      if (effectiveDemoFilter === 'real' && isDemo(p)) return false
+      if (effectiveDemoFilter === 'demo' && !isDemo(p)) return false
       if (payFilter === 'paid' && payOf(p) !== 'paid') return false
       if (payFilter === 'pending' && payOf(p) !== 'pending') return false
-      if (payFilter === 'completed' && fulOf(p) !== 'completed') return false
+      if (payFilter === 'failed' && payOf(p) !== 'failed') return false
+      if (payFilter === 'completed' && pipelineFulOf(p) !== 'completed') return false
       if (fulFilter !== 'all' && fulOf(p) !== fulFilter) return false
       if (!q) return true
-      return [orderNo(p), p.username, displayName(p), p.email, p.phone, `${SITE_URL}/${p.username}`].some((v) => (v || '').toString().toLowerCase().includes(q))
+      return [orderNo(p), p.username, displayName(p), p.email, p.phone, p.courier, p.tracking_number, `${SITE_URL}/${p.username}`].some((v) =>
+        (v || '').toString().toLowerCase().includes(q)
+      )
     })
     const dir = oAsc ? 1 : -1
     return list.sort((a, b) =>
@@ -985,7 +1004,7 @@ export default function AdminPage() {
         ? (amountOf(a) - amountOf(b)) * dir
         : ((parseDate(a.created_at)?.getTime() || 0) - (parseDate(b.created_at)?.getTime() || 0)) * dir
     )
-  }, [profiles, oQuery, payFilter, demoFilter, fulFilter, oSort, oAsc])
+  }, [profiles, oQuery, payFilter, effectiveDemoFilter, showDemos, fulFilter, oSort, oAsc])
 
   const selectedList = useMemo(() => orders.filter((p) => selected.has(p.username)), [orders, selected])
   const allVisibleSelected = orders.length > 0 && selectedList.length === orders.length
@@ -1018,7 +1037,56 @@ export default function AdminPage() {
   
   const setPayment = (p: Row, v: PayStatus) => updateOrder(p, { payment_status: v, paid_at: v === 'paid' ? new Date().toISOString() : null }, `Payment: ${v.toUpperCase()}`)
   // Fulfillment VIP = also sets is_demo, so it stays excluded from sales. Other stages leave is_demo alone.
-  const setFulfillment = (p: Row, v: FulStatus) => updateOrder(p, v === 'vip' ? { fulfillment: 'vip', is_demo: true, fulfilled_at: new Date().toISOString() } : { fulfillment: v, fulfilled_at: new Date().toISOString() }, `Fulfillment: ${v.toUpperCase()}`)
+  const setFulfillment = (p: Row, v: FulStatus) => {
+    if (v === 'shipped') {
+      setShipModalProfile(p)
+      setShipCourier((p.courier || '').toString())
+      setShipTracking((p.tracking_number || '').toString())
+      return
+    }
+    return updateOrder(
+      p,
+      v === 'vip'
+        ? { fulfillment: 'vip', is_demo: true, fulfilled_at: new Date().toISOString() }
+        : { fulfillment: v, fulfilled_at: new Date().toISOString() },
+      `Fulfillment: ${v.toUpperCase()}`
+    )
+  }
+
+  async function handleConfirmShipped(e: FormEvent) {
+    e.preventDefault()
+    if (!shipModalProfile || shipBusy) return
+    const profileId = (shipModalProfile.id || '').toString().trim()
+    if (!profileId) return showToast('This profile has no linked login account')
+
+    setShipBusy(true)
+    const patch: Record<string, unknown> = {
+      fulfillment: 'shipped',
+      fulfilled_at: new Date().toISOString(),
+    }
+    const cleanCourier = shipCourier.trim()
+    const cleanTracking = shipTracking.trim()
+    if (cleanCourier) patch.courier = cleanCourier
+    if (cleanTracking) patch.tracking_number = cleanTracking
+
+    let result: Awaited<ReturnType<typeof updateOrderAction>>
+    try {
+      result = await updateOrderAction(profileId, patch)
+    } catch {
+      result = { ok: false, error: 'Could not reach the server. Please try again.' }
+    }
+    setShipBusy(false)
+
+    if (!result.ok) {
+      return showToast(result.error)
+    }
+
+    setProfiles((list) =>
+      list.map((r) => (r.id === profileId ? { ...r, ...(result.profile as Row) } : r))
+    )
+    setShipModalProfile(null)
+    showToast('Marked as Shipped!')
+  }
   const setPackage = (p: Row, v: PackageId) => updateOrder(p, { package: v, plan_tier: v, plan_amount: PLAN_META[v].price }, `Package: ${PACKAGES[v].label}`)
   // VIP = is_demo in DB. Handled by Payment Status dropdown + Mark as VIP button in Fulfillment column.
   const setDemo = (p: Row, v: boolean) => updateOrder(p, { is_demo: v, fulfillment: v ? 'vip' : (p.fulfillment === 'vip' ? 'pending' : p.fulfillment) }, v ? 'Set as VIP - excluded from sales' : 'Removed from VIP - now counts as real sale')
@@ -1235,14 +1303,17 @@ export default function AdminPage() {
               <option value="all">All</option>
               <option value="paid">Paid</option>
               <option value="pending">Pending</option>
+              <option value="failed">Failed</option>
               <option value="completed">Completed</option>
               <option value="deleted">Deleted History ({orderStats.deleted})</option>
             </select>
-            <select value={demoFilter} onChange={(e) => setDemoFilter(e.target.value as DemoFilter)} aria-label="Filter real or demo accounts" className="ac-select h-11 px-3 rounded-xl">
-              <option value="all">All accounts</option>
-              <option value="real">Real Clients</option>
-              <option value="demo">VIP ({demoCount})</option>
-            </select>
+            {showDemos && (
+              <select value={demoFilter} onChange={(e) => setDemoFilter(e.target.value as DemoFilter)} aria-label="Filter real or demo accounts" className="ac-select h-11 px-3 rounded-xl">
+                <option value="all">All accounts</option>
+                <option value="real">Real Clients</option>
+                <option value="demo">VIP / Demo ({demoCount})</option>
+              </select>
+            )}
             <div className="relative">
               <button type="button" onClick={() => setGenOpen((v) => !v)} aria-expanded={genOpen} className="h-11 px-5 rounded-xl bg-[#FFC21C] text-black font-bold text-sm shadow-[0_8px_28px_rgba(255,194,28,0.35)] hover:brightness-105 transition">
                 <i className="fa-solid fa-plus mr-2" aria-hidden="true" />Generate Order <i className="fa-solid fa-chevron-down ml-2 text-[10px]" aria-hidden="true" />
@@ -1264,7 +1335,7 @@ export default function AdminPage() {
           </form>
 
           <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Fulfillment filter">
-            {(['all', ...FUL_OPTIONS] as const).map((f) => (
+            {(['all', ...(showDemos ? FUL_OPTIONS : FULFILLMENT_STAGES)] as const).map((f) => (
               <button key={f} onClick={() => setFulFilter(f)} className={`ac-chip ${fulFilter === f ? 'on' : ''}`}>
                 {f === 'all' ? 'All stages' : f.toUpperCase()}<b>{f === 'all' ? orderStats.scopeCount : orderStats.byFul[f]}</b>
               </button>
@@ -1309,16 +1380,17 @@ export default function AdminPage() {
                   {loading ? (
                     <tr><td colSpan={7} className="text-center text-gray-500 !py-8">Loading...</td></tr>
                   ) : orders.length === 0 ? (
-                    <tr><td colSpan={7} className="text-center text-gray-500 !py-8">{demoFilter === 'real' && payFilter !== 'deleted' && !oQuery.trim() && fulFilter === 'all'
-                      ? 'No real orders yet. VIP accounts (shua, tapvinci) hidden from sales.'
+                    <tr><td colSpan={7} className="text-center text-gray-500 !py-8">{effectiveDemoFilter === 'real' && payFilter !== 'deleted' && !oQuery.trim() && fulFilter === 'all'
+                      ? 'No real orders yet. Demo accounts (tapvinci, shuashushu) are hidden.'
                       : profiles.length ? 'No orders match this search / filter.' : 'No orders yet.'}</td></tr>
                   ) : (
                     orders.map((p) => {
                       const pay = payOf(p)
                       const ful = fulOf(p)
+                      const stage = pipelineFulOf(p)
                       const plan = planOf(p)
                       const pkg = PACKAGES[plan.tier]
-                      const next = FUL_NEXT[ful]
+                      const checklist = getOnboardingChecklist(p, cards)
                       const url = `${SITE_URL}/${p.username}`
                       return (
                         <tr key={p.username} className="ac-row">
@@ -1337,15 +1409,15 @@ export default function AdminPage() {
                               <p className="text-[11px] text-[#A1A1A1]">{p.email || '-'}</p>
                               <p className="text-[11px] text-[#A1A1A1]"><i className="fa-solid fa-phone mr-1 text-[9px]" aria-hidden="true" />{p.phone || '-'}</p>
                               <div className="ac-pop" role="tooltip">
-                                <p className="text-[9px] uppercase tracking-[1.5px] text-[#D4AF37] font-bold mb-1.5">Onboarding checklist</p>
-                                {[
-                                  ['Profile Done', !!(displayName(p) && p.phone)],
-                                  ['QR Uploaded', !!(p.gcash_qr_url || p.maya_qr_url)],
-                                  ['Card Printed', plan.tier === 'digital' ? null : ful === 'shipped' || ful === 'completed'],
-                                ].map(([label, ok]) => (
-                                  <p key={label as string} className="text-[11px] flex items-center gap-2">
-                                    <span className={ok === null ? 'text-[#6B7280]' : ok ? 'text-[#00D632]' : 'text-[#FFC21C]'}>{ok === null ? '–' : ok ? '✓' : '?'}</span>
-                                    <span className="text-white/80">{label as string}{ok === null ? ' (digital only)' : ''}</span>
+                                <p className="text-[9px] uppercase tracking-[1.5px] text-[#D4AF37] font-bold mb-1.5">
+                                  Onboarding ({checklist.completedCount}/{checklist.totalCount})
+                                </p>
+                                {checklist.items.map((item) => (
+                                  <p key={item.key} className="text-[11px] flex items-center gap-2">
+                                    <span className={item.done ? 'text-[#00D632]' : 'text-[#FFC21C]'}>
+                                      {item.done ? '✓' : '○'}
+                                    </span>
+                                    <span className="text-white/80">{item.label}</span>
                                   </p>
                                 ))}
                               </div>
@@ -1379,6 +1451,12 @@ export default function AdminPage() {
                               {FUL_OPTIONS.map((o) => <option key={o} value={o}>{o.charAt(0).toUpperCase() + o.slice(1)}</option>)}
                             </select>
                             <p className="text-[10px] text-[#A1A1A1] mt-1 whitespace-nowrap">{p.fulfilled_at ? `Updated ${formatDateTime(p.fulfilled_at)}` : plan.tier === 'digital' ? 'No card to print' : 'Not started'}</p>
+                            {(p.courier || p.tracking_number) && (
+                              <p className="text-[10px] text-[#D4AF37] mt-0.5 whitespace-nowrap">
+                                <i className="fa-solid fa-truck mr-1 text-[9px]" aria-hidden="true" />
+                                {p.courier || 'Courier'}{p.tracking_number ? ` · ${p.tracking_number}` : ''}
+                              </p>
+                            )}
                             {/* VIP/Admin toggle - updates is_admin + role via server action. */}
                             <button
                               onClick={() => toggleVip(p, !isDemo(p))}
@@ -1408,15 +1486,38 @@ export default function AdminPage() {
                               
                               <button onClick={() => { if (!openInvoice(p)) showToast('Allow pop-ups to open the invoice') }} title="Download PDF invoice" aria-label="Download PDF invoice" className="ac-icon"><i className="fa-solid fa-file-pdf" /></button>
                               <button onClick={() => sendLink(p)} title="Send link by email" aria-label="Send link by email" className="ac-icon"><i className="fa-solid fa-paper-plane" /></button>
-                              
+                              <Link href={`/admin/profiles?profile=${encodeURIComponent(p.username)}`} title="Business Profile & Checklist" aria-label="Business Profile & Checklist" className="ac-icon"><i className="fa-solid fa-list-check" /></Link>
+
                               {p.is_active === false ? (
                                 <button onClick={() => handleSetActive(p, true)} className="ac-mini ac-mini-gold">Restore</button>
-                              ) : ful === 'shipped' ? (
-                                <span className="ac-mini ac-mini-gold inline-flex items-center gap-1.5 opacity-75 cursor-default" aria-disabled="true" title="Card already marked as shipped">
-                                  <i className="fa-solid fa-check text-[9px]" aria-hidden="true" />Shipped
-                                </span>
-                              ) : next && (
-                                <button onClick={() => setFulfillment(p, next)} disabled={busyAction} className="ac-mini ac-mini-gold">Mark {next.toUpperCase()} →</button>
+                              ) : (
+                                <>
+                                  {stage === 'pending' && (
+                                    <button onClick={() => setFulfillment(p, 'printing')} disabled={busyAction} className="ac-mini ac-mini-gold">
+                                      Mark as Printing
+                                    </button>
+                                  )}
+                                  {stage === 'printing' && (
+                                    <button onClick={() => setFulfillment(p, 'shipped')} disabled={busyAction} className="ac-mini ac-mini-gold">
+                                      Mark as Shipped
+                                    </button>
+                                  )}
+                                  {stage === 'shipped' && (
+                                    <>
+                                      <button onClick={() => setFulfillment(p, 'shipped')} disabled={busyAction} title="Edit courier or tracking number" className="ac-mini">
+                                        Edit Shipping
+                                      </button>
+                                      <button onClick={() => setFulfillment(p, 'completed')} disabled={busyAction} className="ac-mini ac-mini-gold">
+                                        Mark as Completed
+                                      </button>
+                                    </>
+                                  )}
+                                  {stage === 'completed' && (
+                                    <span className="ac-mini inline-flex items-center gap-1.5 !border-[#00D632]/40 !text-[#00D632] cursor-default">
+                                      <i className="fa-solid fa-check text-[9px]" aria-hidden="true" />Completed
+                                    </span>
+                                  )}
+                                </>
                               )}
 
                             </div>
@@ -2309,6 +2410,79 @@ export default function AdminPage() {
                 Approve & Activate
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {shipModalProfile && (
+        <div
+          className="admin-delete-modal"
+          onClick={() => !shipBusy && setShipModalProfile(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Mark ${shipModalProfile.username} as shipped`}
+        >
+          <div className="admin-delete-card" onClick={(e) => e.stopPropagation()}>
+            <div className="w-12 h-12 bg-[#a855f7]/20 rounded-full flex items-center justify-center mx-auto mb-4 text-[#c084fc]">
+              <i className="fa-solid fa-truck" aria-hidden="true" />
+            </div>
+            <h3 className="text-white font-bold text-[16px]">Mark as Shipped</h3>
+            <p className="text-gray-400 text-[12px] mt-1">
+              {displayName(shipModalProfile) || shipModalProfile.username} (/{shipModalProfile.username})
+            </p>
+            <form onSubmit={handleConfirmShipped} className="mt-4 text-left space-y-3">
+              <div>
+                <label className="block text-[10px] uppercase tracking-widest text-gray-500">
+                  Courier (optional)
+                </label>
+                <div className="flex flex-wrap gap-1.5 mt-1.5 mb-2">
+                  {['Lalamove', 'J&T Express', 'LBC', 'Flash Express'].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setShipCourier(c)}
+                      className={`ac-mini ${shipCourier === c ? 'ac-mini-gold' : ''}`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  value={shipCourier}
+                  onChange={(e) => setShipCourier(e.target.value)}
+                  placeholder="e.g. Lalamove / J&T / LBC"
+                  className="w-full h-10 bg-[#1E1E20] border border-[#2A2A2A] focus:border-[#D4AF37] outline-none rounded-[10px] px-3 text-[13px] text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-widest text-gray-500">
+                  Tracking Number (optional)
+                </label>
+                <input
+                  value={shipTracking}
+                  onChange={(e) => setShipTracking(e.target.value)}
+                  placeholder="e.g. JTP1234567890"
+                  className="w-full mt-1 h-10 bg-[#1E1E20] border border-[#2A2A2A] focus:border-[#D4AF37] outline-none rounded-[10px] px-3 text-[13px] text-white"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShipModalProfile(null)}
+                  disabled={shipBusy}
+                  className="h-[44px] bg-[#1E1E20] border border-[#2A2A2A] rounded-[12px] text-white text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={shipBusy}
+                  className="h-[44px] bg-[#E8C766] hover:bg-[#D4AF37] text-black rounded-[12px] font-bold text-sm disabled:opacity-50"
+                >
+                  {shipBusy ? 'Saving...' : 'Confirm Shipped'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

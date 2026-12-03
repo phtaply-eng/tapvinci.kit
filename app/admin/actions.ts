@@ -4,6 +4,7 @@ import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { createClient as createServerClient } from '@/lib/supabase-server'
+import { resolveAdminProfile } from '@/lib/admin-auth'
 
 const ADMIN_COOKIE = 'tapvinci_admin_session'
 const SESSION_MAX_AGE_MS = 60 * 60 * 8 * 1000 // Must match /api/admin/login (8 hours).
@@ -27,6 +28,20 @@ type UnclaimedCard = {
 }
 type UnclaimedCardsResult =
   | { ok: true; cards: UnclaimedCard[] }
+  | { ok: false; error: string }
+
+export type AdminCardRecord = {
+  id: string
+  card_code: string
+  status: string | null
+  claimed_by: string | null
+  profile_id: string | null
+  claimed_at: string | null
+  is_nfc_programmed: boolean | null
+  created_at: string | null
+}
+type AllCardsResult =
+  | { ok: true; cards: AdminCardRecord[] }
   | { ok: false; error: string }
 
 type UpdateOrderResult =
@@ -75,6 +90,8 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'paid_at',
   'fulfillment',
   'fulfilled_at',
+  'courier',
+  'tracking_number',
   'is_demo',
   'package',
   'plan_tier',
@@ -145,13 +162,8 @@ async function requireAdmin(): Promise<{ error: string } | { admin: AdminSupabas
     } = await supabase.auth.getUser()
 
     if (user) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('is_admin')
-        .eq('id', user.id)
-        .maybeSingle()
-
-      isAdmin = profile?.is_admin === true
+      const resolved = await resolveAdminProfile(supabase, user)
+      isAdmin = resolved.isAdmin
     }
   } catch {
     // Fall through to the admin console cookie check below.
@@ -247,6 +259,32 @@ export async function listUnclaimedCardsAction(): Promise<UnclaimedCardsResult> 
     }
 
     return { ok: true, cards: (data || []) as UnclaimedCard[] }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+/**
+ * List all cards (claimed + unclaimed) so the admin console can match
+ * claimed cards to Business Profiles and populate the Print Queue.
+ */
+export async function listAllCardsAction(): Promise<AllCardsResult> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const admin = auth.admin
+    const { data, error } = await admin
+      .from('cards')
+      .select('id, card_code, status, claimed_by, profile_id, claimed_at, is_nfc_programmed, created_at')
+      .order('created_at', { ascending: false })
+
+    if (error) {
+      return { ok: false, error: `Could not load cards: ${error.message}` }
+    }
+
+    return { ok: true, cards: (data || []) as AdminCardRecord[] }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     return { ok: false, error: message }
@@ -420,6 +458,12 @@ export async function updateOrderAction(
       .maybeSingle()
 
     if (error) {
+      if (/courier|tracking_number/i.test(error.message)) {
+        return {
+          ok: false,
+          error: 'Run supabase-fulfillment-fields.sql in Supabase SQL Editor first to save courier / tracking fields.',
+        }
+      }
       return { ok: false, error: `Could not update the profile: ${error.message}` }
     }
     if (!data) {

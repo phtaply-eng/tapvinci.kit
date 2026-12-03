@@ -1,34 +1,73 @@
 'use client'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { QRCodeSVG } from 'qrcode.react'
 import { supabase } from '../../../lib/supabase'
-import { generateCardAction, listUnclaimedCardsAction, toggleNfcProgrammedAction } from '../actions'
+import { useAdmin } from '@/components/admin/AdminContext'
+import BusinessProfilesSection from '@/components/admin/BusinessProfilesSection'
+import {
+  generateCardAction,
+  listAllCardsAction,
+  listUnclaimedCardsAction,
+  toggleNfcProgrammedAction,
+  updateOrderAction,
+} from '../actions'
+import {
+  SITE_URL,
+  findCardForProfile,
+  formatMoney,
+  formatShortDate,
+  getDisplayName,
+  getFulfillmentStatus,
+  getPaymentStatus,
+  getPlanAmount,
+  getPlanTier,
+  isCardToPrint,
+  isDemoProfile,
+  isInPrintQueue,
+  parseValidDate,
+  type AdminCardRow,
+  type AdminProfileRow,
+} from '@/lib/admin-helpers'
 
-// One page for every secondary admin section: /admin/cards, /review-stands, /demos, /feedbacks, /analytics, /cms, /pricing, /account.
-// (Overview lives in app/admin/overview/page.tsx, Orders & Business Profiles in app/admin/page.tsx.)
-// Everything here is read from your existing Supabase tables; nothing is invented. Sections that need data you do not collect yet say so.
-
-const AUTH_KEY = 'tapvinci_admin_ok'
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
-const DEMO = (process.env.NEXT_PUBLIC_DEMO_USERNAME || 'shua').toLowerCase()
+const DEMO = (process.env.NEXT_PUBLIC_DEMO_USERNAME || 'shuashushu').toLowerCase()
 const PKG = { card: { label: 'Card + Digital', price: 799 }, digital: { label: 'Digital Only', price: 399 } } as const
-const THEMES: Record<string, string> = { gold: 'Black Gold', purple: 'Midnight Purple', blue: 'Ocean Blue', green: 'Forest Green', pink: 'Sunset Pink', orange: 'Sunrise Orange' }
+const THEMES: Record<string, string> = {
+  gold: 'Black Gold',
+  purple: 'Midnight Purple',
+  blue: 'Ocean Blue',
+  green: 'Forest Green',
+  pink: 'Sunset Pink',
+  orange: 'Sunrise Orange',
+}
 
-type Row = { username: string; name?: string | null; business?: string | null; email?: string | null; phone?: string | null; created_at?: string | null; is_active?: boolean | null; gcash_qr_url?: string | null; maya_qr_url?: string | null; theme?: any; [k: string]: any }
 type Review = { id: string; name: string; rating: number; comment: string; created_at?: string | null; approved?: boolean | null }
-type SP = { profiles: Row[]; reviews: Review[]; loading: boolean; reload: () => void; toast: (m: string) => void }
+type SP = {
+  profiles: AdminProfileRow[]
+  cards: AdminCardRow[]
+  reviews: Review[]
+  loading: boolean
+  reload: () => void
+  toast: (m: string) => void
+  onProfileUpdated: (p: AdminProfileRow) => void
+}
 
-const nameOf = (p: Row) => (p.name || p.business || p.username).toString()
-const pkgOf = (p: Row) => (p.package === 'digital' ? 'digital' : 'card') as keyof typeof PKG
-const payOf = (p: Row) => (p.payment_status === 'pending' || p.payment_status === 'failed' ? (p.payment_status as string) : 'paid')
-const themeOf = (p: Row) => { const id = ((typeof p.theme === 'object' && p.theme ? p.theme.pack : p.theme) || 'gold').toString(); return THEMES[id] || id }
-const money = (n: number) => '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const dateOf = (v?: string | null) => { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d : null }
-const dateText = (v?: string | null) => { const d = dateOf(v); return d ? d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) : '-' }
-const qrSrc = (url: string, size: number) => `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&margin=${size > 300 ? 10 : 0}&format=png&data=${encodeURIComponent(url)}`
-const esc = (v: unknown) => (v ?? '').toString().replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
+const nameOf = (p: AdminProfileRow) => getDisplayName(p)
+const pkgOf = (p: AdminProfileRow) => getPlanTier(p)
+const payOf = (p: AdminProfileRow) => getPaymentStatus(p)
+const themeOf = (p: AdminProfileRow) => {
+  const id = ((typeof p.theme === 'object' && p.theme ? p.theme.pack : p.theme) || 'gold').toString()
+  return THEMES[id] || id
+}
+const money = (n: number) => formatMoney(n)
+const dateOf = (v?: string | null) => parseValidDate(v)
+const dateText = (v?: string | null) => formatShortDate(v)
+const qrSrc = (url: string, size: number) =>
+  `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&margin=${size > 300 ? 10 : 0}&format=png&data=${encodeURIComponent(url)}`
+const esc = (v: unknown) =>
+  (v ?? '').toString().replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
 
 async function downloadQr(url: string, filename: string, toast: (m: string) => void) {
   try {
@@ -36,14 +75,19 @@ async function downloadQr(url: string, filename: string, toast: (m: string) => v
     if (!res.ok) throw new Error('QR request failed')
     const href = URL.createObjectURL(await res.blob())
     const a = document.createElement('a')
-    a.href = href; a.download = filename
-    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(href)
+    a.href = href
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(href)
     toast('QR downloaded')
   } catch {
-    window.open(qrSrc(url, 800), '_blank', 'noopener') // fallback: right-click to save
+    window.open(qrSrc(url, 800), '_blank', 'noopener')
     toast('Opened QR in a new tab - right-click to save')
   }
 }
+
 function printStand(title: string, sub: string, url: string) {
   const w = window.open('', '_blank')
   if (!w) return false
@@ -55,13 +99,10 @@ h1{font-size:30px;margin:0 0 6px}p{color:#555;margin:6px 0}img{width:340px;heigh
   setTimeout(() => w.print(), 700)
   return true
 }
-const copy = (text: string, toast: SP['toast']) => navigator.clipboard.writeText(text).then(() => toast('Copied!'), () => toast('Copy failed'))
 
-/**
- * Rasterize the rendered QRCodeSVG to a PNG blob so it can go on the image
- * clipboard. The SVG is self-contained, so a blob URL can be drawn to a
- * canvas without tainting it.
- */
+const copy = (text: string, toast: SP['toast']) =>
+  navigator.clipboard.writeText(text).then(() => toast('Copied!'), () => toast('Copy failed'))
+
 async function svgToPngBlob(svg: SVGSVGElement, size = 1024): Promise<Blob> {
   const clone = svg.cloneNode(true) as SVGSVGElement
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
@@ -96,13 +137,17 @@ function Card({ title, sub, children, right }: { title: string; sub?: string; ch
   return (
     <section className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl p-5">
       <div className="flex items-start justify-between gap-3 mb-4">
-        <div><h2 className="ac-title text-lg font-bold">{title}</h2>{sub && <p className="text-[11px] text-[#A1A1A1] mt-0.5">{sub}</p>}</div>
+        <div>
+          <h2 className="ac-title text-lg font-bold">{title}</h2>
+          {sub && <p className="text-[11px] text-[#A1A1A1] mt-0.5">{sub}</p>}
+        </div>
         {right}
       </div>
       {children}
     </section>
   )
 }
+
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="ac-stat">
@@ -112,15 +157,26 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
     </div>
   )
 }
+
 const Grid = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">{children}</div>
 const Empty = ({ children }: { children: ReactNode }) => <p className="rounded-xl border border-dashed border-[#2A2A2A] p-6 text-center text-sm text-[#A1A1A1]">{children}</p>
-const Note = ({ children }: { children: ReactNode }) => <p className="rounded-xl bg-[#0A0A0A] border border-[#D4AF37]/25 px-4 py-3 text-[12px] text-[#A1A1A1] mb-6"><i className="fa-solid fa-circle-info text-[#D4AF37] mr-2" aria-hidden="true" />{children}</p>
-const Bar = ({ pct }: { pct: number }) => <div className="h-2 rounded-full bg-[#1E1E20] overflow-hidden"><div className="h-full rounded-full bg-[#D4AF37]" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} /></div>
-const active = (profiles: Row[]) => profiles.filter((p) => p.is_active !== false)
+const Note = ({ children }: { children: ReactNode }) => (
+  <p className="rounded-xl bg-[#0A0A0A] border border-[#D4AF37]/25 px-4 py-3 text-[12px] text-[#A1A1A1] mb-6">
+    <i className="fa-solid fa-circle-info text-[#D4AF37] mr-2" aria-hidden="true" />
+    {children}
+  </p>
+)
+const Bar = ({ pct }: { pct: number }) => (
+  <div className="h-2 rounded-full bg-[#1E1E20] overflow-hidden">
+    <div className="h-full rounded-full bg-[#D4AF37]" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+  </div>
+)
+const active = (profiles: AdminProfileRow[]) => profiles.filter((p) => p.is_active !== false)
 
-// ---------------- NFC Cards & URLs ----------------
-function CardsSection({ profiles, loading, toast }: SP) {
+// ---------------- NFC Cards & URLs (+ Print Queue & Print Sheet) ----------------
+function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP) {
   const router = useRouter()
+  const { showDemos } = useAdmin()
   const [q, setQ] = useState('')
   const [genBusy, setGenBusy] = useState(false)
   const [qrCard, setQrCard] = useState<string | null>(null)
@@ -129,12 +185,29 @@ function CardsSection({ profiles, loading, toast }: SP) {
   const [invLoading, setInvLoading] = useState(true)
   const [invError, setInvError] = useState('')
   const [nfcBusy, setNfcBusy] = useState<string | null>(null)
+  const [queueBusy, setQueueBusy] = useState<string | null>(null)
   const qrSvgRef = useRef<SVGSVGElement | null>(null)
   const [imgCopied, setImgCopied] = useState(false)
   const [imgBusy, setImgBusy] = useState(false)
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const rows = useMemo(() => active(profiles).filter((p) => [p.username, nameOf(p)].some((v) => v.toLowerCase().includes(q.trim().toLowerCase()))), [profiles, q])
-  const cards = active(profiles).filter((p) => pkgOf(p) === 'card').length
+
+  const visibleActive = useMemo(
+    () => active(profiles).filter((p) => (showDemos ? true : !isDemoProfile(p))),
+    [profiles, showDemos]
+  )
+
+  // Print Queue: real orders ONLY (demos never enter Print Queue, even when Show demos is ON).
+  const printQueue = useMemo(() => active(profiles).filter(isInPrintQueue), [profiles])
+  const pendingToPrintCount = useMemo(() => active(profiles).filter(isCardToPrint).length, [profiles])
+
+  const rows = useMemo(
+    () =>
+      visibleActive.filter((p) =>
+        [p.username, nameOf(p)].some((v) => v.toLowerCase().includes(q.trim().toLowerCase()))
+      ),
+    [visibleActive, q]
+  )
+  const cardOrders = visibleActive.filter((p) => pkgOf(p) === 'card').length
   const cardUrl = qrCard ? `${SITE_URL}/c/${qrCard}` : ''
 
   const loadInventory = useCallback(async () => {
@@ -151,9 +224,10 @@ function CardsSection({ profiles, loading, toast }: SP) {
     }
   }, [])
 
-  useEffect(() => { loadInventory() }, [loadInventory])
+  useEffect(() => {
+    void loadInventory()
+  }, [loadInventory])
 
-  // Clear the "Copied!" feedback timer if the section unmounts.
   useEffect(() => () => { if (copiedTimer.current) clearTimeout(copiedTimer.current) }, [])
 
   async function copyQrImage() {
@@ -169,8 +243,6 @@ function CardsSection({ profiles, loading, toast }: SP) {
 
     setImgBusy(true)
     try {
-      // Construct ClipboardItem synchronously from a promise so Safari keeps
-      // the user gesture. The SVG rasterizes on the next tick.
       const png = svgToPngBlob(svg)
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
       setImgCopied(true)
@@ -217,8 +289,6 @@ function CardsSection({ profiles, loading, toast }: SP) {
         toast('Could not update NFC status: ' + result.error)
         return
       }
-      // The inventory is loaded through a server action, so refresh the local
-      // list as well as the server-rendered route.
       await loadInventory()
       router.refresh()
       toast(isProgrammed ? 'Marked as programmed' : 'Marked as not programmed')
@@ -229,12 +299,101 @@ function CardsSection({ profiles, loading, toast }: SP) {
     }
   }
 
+  async function markQueuePrinting(p: AdminProfileRow) {
+    const profileId = String(p.id || '').trim()
+    if (!profileId) return toast('Missing profile id')
+    setQueueBusy(p.username)
+    const result = await updateOrderAction(profileId, {
+      fulfillment: 'printing',
+      fulfilled_at: new Date().toISOString(),
+    }).catch(() => ({ ok: false as const, error: 'Could not update status.' }))
+    setQueueBusy(null)
+    if (!result.ok) return toast(result.error)
+    onProfileUpdated(result.profile as AdminProfileRow)
+    toast(`${p.username} marked as Printing`)
+  }
+
+  function openPrintSheet() {
+    if (printQueue.length === 0) {
+      toast('No cards in the Print Queue')
+      return
+    }
+    const w = window.open('', '_blank')
+    if (!w) {
+      toast('Allow pop-ups to open the Print Sheet')
+      return
+    }
+
+    const cardsHtml = printQueue
+      .map((p) => {
+        const linked = findCardForProfile(p, cards)
+        const cardCode = linked?.card_code || 'UNASSIGNED'
+        const profileUrl = `${SITE_URL}/${p.username}`
+        const svgEl = document.querySelector(`[data-pq-qr="${CSS.escape(p.username)}"]`) as SVGSVGElement | null
+        const svgMarkup = svgEl
+          ? (() => {
+              const clone = svgEl.cloneNode(true) as SVGSVGElement
+              clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+              clone.setAttribute('width', '132')
+              clone.setAttribute('height', '132')
+              return new XMLSerializer().serializeToString(clone)
+            })()
+          : `<img src="${qrSrc(profileUrl, 240)}" width="132" height="132" alt="QR" />`
+        return `
+          <div class="card">
+            <div class="qr">${svgMarkup}</div>
+            <div class="meta">
+              <div class="code">${esc(cardCode)}</div>
+              <div class="name">${esc(nameOf(p))}</div>
+              <div class="user">@${esc(p.username)}</div>
+              <div class="url">${esc(profileUrl)}</div>
+              <div class="status">${esc(getFulfillmentStatus(p).toUpperCase())}</div>
+            </div>
+          </div>
+        `
+      })
+      .join('')
+
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>TapVinci Print Sheet</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff;margin:0;padding:28px}
+  .head{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #111;padding-bottom:12px;margin-bottom:20px}
+  .head h1{margin:0;font-size:20px}
+  .head p{margin:4px 0 0;font-size:12px;color:#555}
+  .btn{background:#111;color:#D4AF37;border:none;padding:10px 18px;border-radius:8px;font-weight:700;cursor:pointer}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .card{border:1px dashed #bbb;border-radius:12px;padding:14px;display:flex;gap:14px;align-items:center;break-inside:avoid}
+  .qr{width:132px;height:132px;flex:none;display:grid;place-items:center;border:1px solid #eee;border-radius:8px;padding:4px}
+  .meta{min-width:0;flex:1}
+  .code{font-size:12px;font-weight:700;letter-spacing:1.8px;color:#9a7b1e;margin-bottom:4px}
+  .name{font-size:16px;font-weight:700;margin-bottom:2px}
+  .user{font-size:12px;color:#333;margin-bottom:6px}
+  .url{font-size:10px;color:#666;word-break:break-all;margin-bottom:8px}
+  .status{display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f4f4f5;color:#111}
+  @media print{.btn{display:none}body{padding:12px}}
+</style></head><body>
+  <div class="head">
+    <div>
+      <h1>TapVinci NFC Print Sheet</h1>
+      <p>${printQueue.length} real card${printQueue.length === 1 ? '' : 's'} queued · Generated ${esc(new Date().toLocaleString())}</p>
+    </div>
+    <button class="btn" onclick="window.print()">Print Sheet</button>
+  </div>
+  <div class="grid">${cardsHtml}</div>
+</body></html>`)
+    w.document.close()
+    w.focus()
+  }
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h2 className="ac-title text-lg font-bold">Pre-sale NFC cards</h2>
-          <p className="text-[11px] text-[#A1A1A1] mt-0.5">Generate a blank card, write the URL to the NFC chip, then print the QR for the back.</p>
+          <p className="text-[11px] text-[#A1A1A1] mt-0.5">
+            Print queue for paid real orders, client NFC URLs, and blank pre-sale inventory.
+          </p>
         </div>
         <button
           type="button"
@@ -246,13 +405,143 @@ function CardsSection({ profiles, loading, toast }: SP) {
           {genBusy ? 'Generating...' : 'Generate New Card'}
         </button>
       </div>
+
       <Grid>
-        <Stat label="Live URLs" value={String(active(profiles).length)} sub="Active client profiles" />
-        <Stat label="NFC Cards" value={String(cards)} sub="Card + Digital orders" />
-        <Stat label="Digital Only" value={String(active(profiles).length - cards)} sub="No card to write" />
-        <Stat label="Payment QR Ready" value={String(active(profiles).filter((p) => p.gcash_qr_url || p.maya_qr_url).length)} sub="GCash / Maya uploaded" />
+        <Stat label="Cards to Print" value={String(pendingToPrintCount)} sub="Real Paid + Pending orders" />
+        <Stat label="Active Print Queue" value={String(printQueue.length)} sub="Pending + Printing (no demos)" />
+        <Stat label="NFC Orders" value={String(cardOrders)} sub="Card + Digital profiles" />
+        <Stat
+          label="Payment QR Ready"
+          value={String(visibleActive.filter((p) => p.gcash_qr_url || p.maya_qr_url).length)}
+          sub="GCash / Maya uploaded"
+        />
       </Grid>
-      <Note>To program a card: open any NFC writer app (for example NFC Tools), choose Write → URL, paste the link below, and hold the card to the phone. The QR is the same link, for the back of the card.</Note>
+
+      {/* Print Queue Section */}
+      <section id="print-queue" className="mb-8 bg-[#1A1A1D]/80 backdrop-blur-xl border border-[#D4AF37]/30 rounded-2xl overflow-hidden">
+        <div className="p-5 border-b border-[#1E1E1E] flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="ac-title text-lg font-bold text-[#D4AF37]">Print Queue (Real Orders Only)</h2>
+            <p className="text-[11px] text-[#A1A1A1] mt-0.5">
+              Paid real orders with fulfillment Pending or Printing. Demo orders never enter the Print Queue.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openPrintSheet}
+            disabled={printQueue.length === 0}
+            className="h-10 px-4 rounded-xl bg-[#E8C766] hover:bg-[#D4AF37] text-black font-bold text-xs transition disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <i className="fa-solid fa-print mr-2" aria-hidden="true" />
+            Print Sheet ({printQueue.length})
+          </button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="admin-table ac-orders">
+            <thead>
+              <tr>
+                <th>Card Code</th>
+                <th>Customer Name</th>
+                <th>Username</th>
+                <th>Profile URL</th>
+                <th>QR Code</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="text-center text-gray-500 !py-8">
+                    Loading...
+                  </td>
+                </tr>
+              ) : printQueue.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="text-center text-gray-500 !py-8">
+                    Print Queue is empty — no real Paid orders are currently Pending or Printing.
+                  </td>
+                </tr>
+              ) : (
+                printQueue.map((p) => {
+                  const linked = findCardForProfile(p, cards)
+                  const profileUrl = `${SITE_URL}/${p.username}`
+                  const ful = getFulfillmentStatus(p)
+                  return (
+                    <tr key={p.username} className="ac-row">
+                      <td>
+                        <span className="font-bold text-[#D4AF37] tracking-[1.5px]">
+                          {linked?.card_code || 'Unassigned'}
+                        </span>
+                      </td>
+                      <td className="font-bold text-white">{nameOf(p)}</td>
+                      <td className="text-[#A1A1A1]">/{p.username}</td>
+                      <td>
+                        <a
+                          href={profileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#D4AF37] hover:underline break-all text-xs"
+                        >
+                          {profileUrl}
+                        </a>
+                      </td>
+                      <td>
+                        <div className="inline-flex rounded bg-white p-1">
+                          <QRCodeSVG
+                            data-pq-qr={p.username}
+                            value={profileUrl}
+                            size={48}
+                            level="M"
+                            bgColor="#ffffff"
+                            fgColor="#050505"
+                          />
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`ac-badge ac-ful-${ful} !cursor-default`}>
+                          {ful.toUpperCase()}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => copy(profileUrl, toast)}
+                            title="Copy URL"
+                            className="ac-icon"
+                          >
+                            <i className="fa-regular fa-copy" />
+                          </button>
+                          {ful === 'pending' && (
+                            <button
+                              type="button"
+                              onClick={() => void markQueuePrinting(p)}
+                              disabled={queueBusy === p.username}
+                              className="ac-mini ac-mini-gold"
+                            >
+                              {queueBusy === p.username ? 'Saving...' : 'Mark as Printing'}
+                            </button>
+                          )}
+                          <Link href={`/admin?ful=${ful}`} className="ac-mini !inline-flex items-center">
+                            Manage in Orders →
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <Note>
+        To program a card: open any NFC writer app (for example NFC Tools), choose Write → URL,
+        paste the link below, and hold the card to the phone. The QR is the same link, for the back
+        of the card.
+      </Note>
 
       {genError && (
         <p className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 text-red-300 text-sm px-4 py-3" role="alert">
@@ -260,38 +549,114 @@ function CardsSection({ profiles, loading, toast }: SP) {
         </p>
       )}
 
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username or name..." aria-label="Search URLs" className="w-full max-w-md h-11 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 focus:border-[#D4AF37] outline-none rounded-xl px-4 text-sm mb-4" />
-      <div className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden"><div className="overflow-x-auto">
-        <table className="admin-table ac-orders">
-          <thead><tr><th>Client</th><th>NFC URL</th><th>Package</th><th>QR</th><th>Actions</th></tr></thead>
-          <tbody>
-            {loading ? <tr><td colSpan={5} className="text-center text-gray-500 !py-8">Loading...</td></tr>
-              : rows.length === 0 ? <tr><td colSpan={5} className="text-center text-gray-500 !py-8">No URLs match.</td></tr>
-              : rows.map((p) => {
-                const url = `${SITE_URL}/${p.username}`
-                return (
-                  <tr key={p.username} className="ac-row">
-                    <td><p className="font-bold">{nameOf(p)}</p><p className="text-[11px] text-[#A1A1A1]">{p.email || '-'}</p></td>
-                    <td><Link href={`/${p.username}`} target="_blank" rel="noopener noreferrer" className="text-[#D4AF37] font-semibold hover:underline">/{p.username}</Link><p className="text-[10px] text-[#6B7280] break-all max-w-[240px]">{url}</p></td>
-                    <td className="text-[12px] whitespace-nowrap">{PKG[pkgOf(p)].label}</td>
-                    <td><img src={qrSrc(url, 96)} alt={`QR for ${p.username}`} width={48} height={48} className="rounded bg-white p-0.5" /></td>
-                    <td><div className="flex gap-1.5 flex-wrap">
-                      <button onClick={() => copy(url, toast)} title="Copy URL" aria-label="Copy URL" className="ac-icon"><i className="fa-regular fa-copy" /></button>
-                      <button onClick={() => window.open(url, '_blank', 'noopener')} title="Open" aria-label="Open" className="ac-icon ac-icon-open"><i className="fa-solid fa-arrow-up-right-from-square" /></button>
-                      <button onClick={() => downloadQr(url, `${p.username}-tapvinci-qr.png`, toast)} title="Download QR" aria-label="Download QR" className="ac-icon ac-icon-gold"><i className="fa-solid fa-download" /></button>
-                    </div></td>
-                  </tr>
-                )
-              })}
-          </tbody>
-        </table>
-      </div></div>
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Search username or name..."
+        aria-label="Search URLs"
+        className="w-full max-w-md h-11 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 focus:border-[#D4AF37] outline-none rounded-xl px-4 text-sm mb-4"
+      />
+      <div className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="admin-table ac-orders">
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th>NFC URL</th>
+                <th>Package</th>
+                <th>QR</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="text-center text-gray-500 !py-8">
+                    Loading...
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="text-center text-gray-500 !py-8">
+                    No URLs match.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((p) => {
+                  const url = `${SITE_URL}/${p.username}`
+                  return (
+                    <tr key={p.username} className="ac-row">
+                      <td>
+                        <p className="font-bold">
+                          {nameOf(p)}
+                          {isDemoProfile(p) && (
+                            <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-[#FFC21C]/20 text-[#FFC21C]">
+                              DEMO
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[11px] text-[#A1A1A1]">{p.email || '-'}</p>
+                      </td>
+                      <td>
+                        <Link
+                          href={`/${p.username}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#D4AF37] font-semibold hover:underline"
+                        >
+                          /{p.username}
+                        </Link>
+                        <p className="text-[10px] text-[#6B7280] break-all max-w-[240px]">{url}</p>
+                      </td>
+                      <td className="text-[12px] whitespace-nowrap">{PKG[pkgOf(p)].label}</td>
+                      <td>
+                        <img
+                          src={qrSrc(url, 96)}
+                          alt={`QR for ${p.username}`}
+                          width={48}
+                          height={48}
+                          className="rounded bg-white p-0.5"
+                        />
+                      </td>
+                      <td>
+                        <div className="flex gap-1.5 flex-wrap">
+                          <button onClick={() => copy(url, toast)} title="Copy URL" aria-label="Copy URL" className="ac-icon">
+                            <i className="fa-regular fa-copy" />
+                          </button>
+                          <button
+                            onClick={() => window.open(url, '_blank', 'noopener')}
+                            title="Open"
+                            aria-label="Open"
+                            className="ac-icon ac-icon-open"
+                          >
+                            <i className="fa-solid fa-arrow-up-right-from-square" />
+                          </button>
+                          <button
+                            onClick={() => downloadQr(url, `${p.username}-tapvinci-qr.png`, toast)}
+                            title="Download QR"
+                            aria-label="Download QR"
+                            className="ac-icon ac-icon-gold"
+                          >
+                            <i className="fa-solid fa-download" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       <div className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h2 className="ac-title text-lg font-bold">Pre-Sale Inventory (Unclaimed)</h2>
-            <p className="text-[11px] text-[#A1A1A1] mt-0.5">Blank cards with status SHIPPED and no owner. Generate, print and keep track of them here.</p>
+            <p className="text-[11px] text-[#A1A1A1] mt-0.5">
+              Blank cards with status SHIPPED and no owner. Generate, print and keep track of them here.
+            </p>
           </div>
           <button onClick={loadInventory} disabled={invLoading} className="ac-pill" type="button">
             {invLoading ? 'Refreshing...' : 'Refresh'}
@@ -304,59 +669,99 @@ function CardsSection({ profiles, loading, toast }: SP) {
           </p>
         )}
 
-        <div className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden"><div className="overflow-x-auto">
-          <table className="admin-table ac-orders">
-            <thead><tr><th>Card Code</th><th>Card URL</th><th>Created</th><th>NFC Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              {invLoading ? <tr><td colSpan={5} className="text-center text-gray-500 !py-8">Loading...</td></tr>
-                : inventory.length === 0 ? <tr><td colSpan={5} className="text-center text-gray-500 !py-8">No unclaimed cards. Click Generate New Card to add one.</td></tr>
-                : inventory.map((c) => {
-                  const url = `${SITE_URL}/c/${c.card_code}`
-                  const busy = nfcBusy === c.id
-                  return (
-                    <tr key={c.id} className="ac-row">
-                      <td><p className="font-bold text-[#D4AF37] tracking-[1.5px]">{c.card_code}</p></td>
-                      <td><Link href={`/c/${c.card_code}`} target="_blank" rel="noopener noreferrer" className="text-[#D4AF37] font-semibold hover:underline break-all">{url}</Link></td>
-                      <td className="text-[#A1A1A1] whitespace-nowrap">{dateText(c.created_at)}</td>
-                      <td className="whitespace-nowrap">
-                        {c.is_nfc_programmed ? (
-                          <button
-                            type="button"
-                            onClick={() => toggleNfc(c.id, false)}
-                            disabled={busy}
-                            title="Programmed — click to mark as not programmed"
-                            aria-label={`${c.card_code} is programmed; click to mark as not programmed`}
-                            aria-pressed
-                            className="inline-flex h-7 items-center rounded-lg border border-[#00D632]/50 bg-[#00D632]/10 px-3 text-[11px] font-bold text-[#00D632] transition hover:border-[#00D632] hover:bg-[#00D632]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+        <div className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="admin-table ac-orders">
+              <thead>
+                <tr>
+                  <th>Card Code</th>
+                  <th>Card URL</th>
+                  <th>Created</th>
+                  <th>NFC Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invLoading ? (
+                  <tr>
+                    <td colSpan={5} className="text-center text-gray-500 !py-8">
+                      Loading...
+                    </td>
+                  </tr>
+                ) : inventory.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="text-center text-gray-500 !py-8">
+                      No unclaimed cards. Click Generate New Card to add one.
+                    </td>
+                  </tr>
+                ) : (
+                  inventory.map((c) => {
+                    const url = `${SITE_URL}/c/${c.card_code}`
+                    const busy = nfcBusy === c.id
+                    return (
+                      <tr key={c.id} className="ac-row">
+                        <td>
+                          <p className="font-bold text-[#D4AF37] tracking-[1.5px]">{c.card_code}</p>
+                        </td>
+                        <td>
+                          <Link
+                            href={`/c/${c.card_code}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#D4AF37] font-semibold hover:underline break-all"
                           >
-                            <i className={`fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-circle-check'} mr-1.5`} aria-hidden="true" />
-                            Programmed (✓)
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => toggleNfc(c.id, true)}
-                            disabled={busy}
-                            title="Mark this card as written to an NFC chip"
-                            aria-label={`Mark ${c.card_code} as programmed`}
-                            aria-pressed={false}
-                            className="ac-mini inline-flex items-center !text-[#A1A1A1] hover:!text-white disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <i className={`fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-circle'} mr-1.5 text-[8px]`} aria-hidden="true" />
-                            {busy ? 'Saving...' : 'Not Programmed'}
-                          </button>
-                        )}
-                      </td>
-                      <td><div className="flex gap-1.5 flex-wrap">
-                        <button onClick={() => setQrCard(c.card_code)} className="ac-mini ac-mini-gold" type="button"><i className="fa-solid fa-qrcode mr-1.5" aria-hidden="true" />View / Print QR</button>
-                        <button onClick={() => copy(url, toast)} title="Copy URL" aria-label="Copy URL" className="ac-icon"><i className="fa-regular fa-copy" /></button>
-                      </div></td>
-                    </tr>
-                  )
-                })}
-            </tbody>
-          </table>
-        </div></div>
+                            {url}
+                          </Link>
+                        </td>
+                        <td className="text-[#A1A1A1] whitespace-nowrap">{dateText(c.created_at)}</td>
+                        <td className="whitespace-nowrap">
+                          {c.is_nfc_programmed ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleNfc(c.id, false)}
+                              disabled={busy}
+                              title="Programmed — click to mark as not programmed"
+                              aria-label={`${c.card_code} is programmed; click to mark as not programmed`}
+                              aria-pressed
+                              className="inline-flex h-7 items-center rounded-lg border border-[#00D632]/50 bg-[#00D632]/10 px-3 text-[11px] font-bold text-[#00D632] transition hover:border-[#00D632] hover:bg-[#00D632]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              <i className={`fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-circle-check'} mr-1.5`} aria-hidden="true" />
+                              Programmed (✓)
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => toggleNfc(c.id, true)}
+                              disabled={busy}
+                              title="Mark this card as written to an NFC chip"
+                              aria-label={`Mark ${c.card_code} as programmed`}
+                              aria-pressed={false}
+                              className="ac-mini inline-flex items-center !text-[#A1A1A1] hover:!text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              <i className={`fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-circle'} mr-1.5 text-[8px]`} aria-hidden="true" />
+                              {busy ? 'Saving...' : 'Not Programmed'}
+                            </button>
+                          )}
+                        </td>
+                        <td>
+                          <div className="flex gap-1.5 flex-wrap">
+                            <button onClick={() => setQrCard(c.card_code)} className="ac-mini ac-mini-gold" type="button">
+                              <i className="fa-solid fa-qrcode mr-1.5" aria-hidden="true" />
+                              View / Print QR
+                            </button>
+                            <button onClick={() => copy(url, toast)} title="Copy URL" aria-label="Copy URL" className="ac-icon">
+                              <i className="fa-regular fa-copy" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       {qrCard && (
@@ -367,7 +772,14 @@ function CardsSection({ profiles, loading, toast }: SP) {
                 <h3 className="text-white font-bold text-lg">Pre-Sale Card QR</h3>
                 <p className="text-[11px] text-[#A1A1A1]">Scan or print for the back of the card.</p>
               </div>
-              <button onClick={() => setQrCard(null)} aria-label="Dismiss" type="button" className="w-8 h-8 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-full flex items-center justify-center text-gray-400 hover:text-white">✕</button>
+              <button
+                onClick={() => setQrCard(null)}
+                aria-label="Dismiss"
+                type="button"
+                className="w-8 h-8 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-full flex items-center justify-center text-gray-400 hover:text-white"
+              >
+                ✕
+              </button>
             </div>
 
             <div className="admin-qr-print">
@@ -381,17 +793,31 @@ function CardsSection({ profiles, loading, toast }: SP) {
             <p className="text-[10px] text-[#6B7280] mt-2">Status: SHIPPED • Unclaimed • TapVinci NFC card</p>
 
             <div className="grid grid-cols-3 gap-2 mt-5">
-              <button onClick={() => copy(qrCard, toast)} className="h-11 bg-[#1A1A1D]/80 backdrop-blur-xl text-white rounded-xl text-[12px] font-semibold border border-white/10 hover:border-[#D4AF37]/50" type="button">
-                <i className="fa-regular fa-copy mr-1.5" aria-hidden="true" />Copy Code
+              <button
+                onClick={() => copy(qrCard, toast)}
+                className="h-11 bg-[#1A1A1D]/80 backdrop-blur-xl text-white rounded-xl text-[12px] font-semibold border border-white/10 hover:border-[#D4AF37]/50"
+                type="button"
+              >
+                <i className="fa-regular fa-copy mr-1.5" aria-hidden="true" />
+                Copy Code
               </button>
-              <button onClick={() => copy(cardUrl, toast)} className="h-11 bg-[#1A1A1D]/80 backdrop-blur-xl text-white rounded-xl text-[12px] font-semibold border border-white/10 hover:border-[#D4AF37]/50" type="button">
-                <i className="fa-solid fa-link mr-1.5" aria-hidden="true" />Copy URL
+              <button
+                onClick={() => copy(cardUrl, toast)}
+                className="h-11 bg-[#1A1A1D]/80 backdrop-blur-xl text-white rounded-xl text-[12px] font-semibold border border-white/10 hover:border-[#D4AF37]/50"
+                type="button"
+              >
+                <i className="fa-solid fa-link mr-1.5" aria-hidden="true" />
+                Copy URL
               </button>
               <button
                 onClick={copyQrImage}
                 disabled={imgBusy}
                 aria-label="Copy QR code image to clipboard"
-                className={`h-11 rounded-xl text-[12px] font-semibold border transition disabled:opacity-60 disabled:cursor-not-allowed ${imgCopied ? 'bg-[#00D632]/15 border-[#00D632]/60 text-[#00D632]' : 'bg-[#1A1A1D]/80 backdrop-blur-xl text-white border-white/10 hover:border-[#D4AF37]/50'}`}
+                className={`h-11 rounded-xl text-[12px] font-semibold border transition disabled:opacity-60 disabled:cursor-not-allowed ${
+                  imgCopied
+                    ? 'bg-[#00D632]/15 border-[#00D632]/60 text-[#00D632]'
+                    : 'bg-[#1A1A1D]/80 backdrop-blur-xl text-white border-white/10 hover:border-[#D4AF37]/50'
+                }`}
                 type="button"
               >
                 <i className={`fa-solid ${imgBusy ? 'fa-spinner fa-spin' : imgCopied ? 'fa-check' : 'fa-image'} mr-1.5`} aria-hidden="true" />
@@ -399,7 +825,8 @@ function CardsSection({ profiles, loading, toast }: SP) {
               </button>
             </div>
             <button onClick={() => window.print()} className="w-full h-11 mt-3 bg-[#E8C766] hover:bg-[#D4AF37] text-black rounded-xl text-sm font-bold" type="button">
-              <i className="fa-solid fa-print mr-2" aria-hidden="true" />Print QR
+              <i className="fa-solid fa-print mr-2" aria-hidden="true" />
+              Print QR
             </button>
           </div>
         </div>
@@ -416,17 +843,47 @@ function ReviewStandsSection({ toast }: SP) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <Card title="Review stand QR" sub="Customers scan this and land on the page you choose">
-        <label className="block text-[10px] uppercase tracking-[1.5px] text-[#A1A1A1] font-bold">Link the QR opens
-          <input value={url} onChange={(e) => setUrl(e.target.value)} className="w-full mt-1 h-11 bg-[#0A0A0A] border border-[#2A2A2A] focus:border-[#D4AF37] outline-none rounded-xl px-3 text-sm normal-case tracking-normal text-white" />
+        <label className="block text-[10px] uppercase tracking-[1.5px] text-[#A1A1A1] font-bold">
+          Link the QR opens
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            className="w-full mt-1 h-11 bg-[#0A0A0A] border border-[#2A2A2A] focus:border-[#D4AF37] outline-none rounded-xl px-3 text-sm normal-case tracking-normal text-white"
+          />
         </label>
-        <p className="text-[11px] text-[#6B7280] mt-1 mb-4">Default is your TapVinci reviews page. Paste a Google review link here to send people there instead.</p>
-        <label className="block text-[10px] uppercase tracking-[1.5px] text-[#A1A1A1] font-bold">Stand headline
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} className="w-full mt-1 h-11 bg-[#0A0A0A] border border-[#2A2A2A] focus:border-[#D4AF37] outline-none rounded-xl px-3 text-sm normal-case tracking-normal text-white" />
+        <p className="text-[11px] text-[#6B7280] mt-1 mb-4">
+          Default is your TapVinci reviews page. Paste a Google review link here to send people there instead.
+        </p>
+        <label className="block text-[10px] uppercase tracking-[1.5px] text-[#A1A1A1] font-bold">
+          Stand headline
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={60}
+            className="w-full mt-1 h-11 bg-[#0A0A0A] border border-[#2A2A2A] focus:border-[#D4AF37] outline-none rounded-xl px-3 text-sm normal-case tracking-normal text-white"
+          />
         </label>
         <div className="grid grid-cols-3 gap-2 mt-5">
-          <button disabled={!ok} onClick={() => copy(url.trim(), toast)} className="ac-mini !h-10 disabled:opacity-40">Copy link</button>
-          <button disabled={!ok} onClick={() => downloadQr(url.trim(), 'tapvinci-review-qr.png', toast)} className="ac-mini ac-mini-gold !h-10 disabled:opacity-40">Download QR</button>
-          <button disabled={!ok} onClick={() => { if (!printStand(title || 'Leave a review', 'Scan to leave a quick review', url.trim())) toast('Allow pop-ups to print') }} className="ac-mini ac-mini-gold !h-10 disabled:opacity-40">Print stand</button>
+          <button disabled={!ok} onClick={() => copy(url.trim(), toast)} className="ac-mini !h-10 disabled:opacity-40">
+            Copy link
+          </button>
+          <button
+            disabled={!ok}
+            onClick={() => downloadQr(url.trim(), 'tapvinci-review-qr.png', toast)}
+            className="ac-mini ac-mini-gold !h-10 disabled:opacity-40"
+          >
+            Download QR
+          </button>
+          <button
+            disabled={!ok}
+            onClick={() => {
+              if (!printStand(title || 'Leave a review', 'Scan to leave a quick review', url.trim()))
+                toast('Allow pop-ups to print')
+            }}
+            className="ac-mini ac-mini-gold !h-10 disabled:opacity-40"
+          >
+            Print stand
+          </button>
         </div>
         {!ok && <p className="text-[11px] text-red-300 mt-2">Enter a full link starting with https://</p>}
       </Card>
@@ -434,8 +891,14 @@ function ReviewStandsSection({ toast }: SP) {
         <div className="mx-auto max-w-[300px] rounded-2xl bg-white text-black p-6 text-center">
           <p className="font-bold text-lg leading-tight">{title || 'Leave a review'}</p>
           <p className="text-[12px] text-neutral-500 mt-1">Scan to leave a quick review</p>
-          {ok ? <img src={qrSrc(url.trim(), 480)} alt="Review QR code" width={220} height={220} className="mx-auto mt-4" /> : <div className="h-[220px] flex items-center justify-center text-sm text-neutral-400">Enter a link</div>}
-          <p className="text-[11px] mt-3 text-[#9a7b1e]"><b>Tap</b>Vinci • Philippines</p>
+          {ok ? (
+            <img src={qrSrc(url.trim(), 480)} alt="Review QR code" width={220} height={220} className="mx-auto mt-4" />
+          ) : (
+            <div className="h-[220px] flex items-center justify-center text-sm text-neutral-400">Enter a link</div>
+          )}
+          <p className="text-[11px] mt-3 text-[#9a7b1e]">
+            <b>Tap</b>Vinci • Philippines
+          </p>
         </div>
       </Card>
     </div>
@@ -444,39 +907,89 @@ function ReviewStandsSection({ toast }: SP) {
 
 // ---------------- Live Test Demos ----------------
 function DemosSection({ profiles, loading, toast }: SP) {
-  const demo = profiles.find((p) => p.username === DEMO)
-  const list = active(profiles)
+  const { showDemos } = useAdmin()
+  const founderDemo = profiles.find((p) => p.username.toLowerCase() === 'shuashushu') || profiles.find((p) => p.username.toLowerCase() === DEMO)
+  const brandDemo = profiles.find((p) => p.username.toLowerCase() === 'tapvinci')
+  const demoCards = [
+    { key: 'founder', title: 'Founder Demo (/shuashushu)', sub: 'Opened by View Demo on the homepage', row: founderDemo },
+    { key: 'brand', title: 'Brand & Admin Demo (/tapvinci)', sub: 'Brand showcase profile', row: brandDemo },
+  ]
+  const list = active(profiles).filter((p) => (showDemos ? true : !isDemoProfile(p)))
+
   return (
     <>
-      <Note>Scan a QR with your phone (or tap a card) to test exactly what a client's customer sees. The public demo is the profile set in NEXT_PUBLIC_DEMO_USERNAME (now: <b className="text-white">{DEMO}</b>).</Note>
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card title="Public demo" sub="Opened by View Demo on the homepage">
-          {demo ? (
-            <div className="text-center">
-              <img src={qrSrc(`${SITE_URL}/${demo.username}`, 360)} alt="Demo QR" width={160} height={160} className="mx-auto rounded-xl bg-white p-1.5" />
-              <p className="font-bold mt-3">{nameOf(demo)}</p>
-              <p className="text-[11px] text-[#6B7280] break-all">{SITE_URL}/{demo.username}</p>
-              <div className="flex gap-2 justify-center mt-3">
-                <a href={`/${demo.username}`} target="_blank" rel="noopener noreferrer" className="ac-mini ac-mini-gold !inline-flex items-center">Open demo →</a>
-                <button onClick={() => copy(`${SITE_URL}/${demo.username}`, toast)} className="ac-mini">Copy</button>
+      <Note>
+        Both <b className="text-white">/shuashushu</b> (Founder demo) and <b className="text-white">/tapvinci</b> (Brand demo) stay live and viewable here while excluded from real sales and Print Queue when Show demos is OFF.
+      </Note>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+        {demoCards.map((item) => (
+          <Card key={item.key} title={item.title} sub={item.sub}>
+            {item.row ? (
+              <div className="flex flex-wrap items-center gap-4">
+                <img
+                  src={qrSrc(`${SITE_URL}/${item.row.username}`, 360)}
+                  alt={`${item.row.username} QR`}
+                  width={120}
+                  height={120}
+                  className="rounded-xl bg-white p-1.5 shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-white">{nameOf(item.row)}</p>
+                  <p className="text-[11px] text-[#6B7280] break-all mt-0.5">
+                    {SITE_URL}/{item.row.username}
+                  </p>
+                  <div className="flex gap-2 mt-3">
+                    <a
+                      href={`/${item.row.username}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ac-mini ac-mini-gold !inline-flex items-center"
+                    >
+                      Open demo →
+                    </a>
+                    <button onClick={() => copy(`${SITE_URL}/${item.row!.username}`, toast)} className="ac-mini">
+                      Copy
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          ) : <Empty>{loading ? 'Loading...' : `No profile named "${DEMO}" yet. Create it in the dashboard, or change NEXT_PUBLIC_DEMO_USERNAME.`}</Empty>}
-        </Card>
-        <div className="lg:col-span-2"><Card title="Test any client profile" sub={`${list.length} live profiles`}>
-          {list.length === 0 ? <Empty>No profiles yet.</Empty> : (
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {list.map((p) => (
-                <li key={p.username} className="flex items-center gap-3 rounded-xl bg-[#0A0A0A] border border-[#1E1E1E] p-2.5">
-                  <img src={qrSrc(`${SITE_URL}/${p.username}`, 120)} alt="" width={44} height={44} className="rounded bg-white p-0.5 shrink-0" />
-                  <div className="min-w-0 flex-1"><p className="text-[13px] font-semibold truncate">{nameOf(p)}</p><p className="text-[11px] text-[#A1A1A1] truncate">/{p.username} • {themeOf(p)}</p></div>
-                  <a href={`/${p.username}`} target="_blank" rel="noopener noreferrer" className="ac-icon ac-icon-open shrink-0" aria-label={`Open ${p.username}`}><i className="fa-solid fa-arrow-up-right-from-square" /></a>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card></div>
+            ) : (
+              <Empty>{loading ? 'Loading...' : 'Demo profile not found yet.'}</Empty>
+            )}
+          </Card>
+        ))}
       </div>
+      <Card
+        title={showDemos ? 'Test any live profile' : 'Test real client profiles'}
+        sub={`${list.length} profile${list.length === 1 ? '' : 's'}`}
+      >
+        {list.length === 0 ? (
+          <Empty>No real client profiles yet (toggle Show demos ON above to include demo profiles).</Empty>
+        ) : (
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {list.map((p) => (
+              <li key={p.username} className="flex items-center gap-3 rounded-xl bg-[#0A0A0A] border border-[#1E1E1E] p-2.5">
+                <img src={qrSrc(`${SITE_URL}/${p.username}`, 120)} alt="" width={44} height={44} className="rounded bg-white p-0.5 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold truncate">{nameOf(p)}</p>
+                  <p className="text-[11px] text-[#A1A1A1] truncate">
+                    /{p.username} • {themeOf(p)}
+                  </p>
+                </div>
+                <a
+                  href={`/${p.username}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ac-icon ac-icon-open shrink-0"
+                  aria-label={`Open ${p.username}`}
+                >
+                  <i className="fa-solid fa-arrow-up-right-from-square" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </>
   )
 }
@@ -486,18 +999,28 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
   const [q, setQ] = useState('')
   const [star, setStar] = useState(0)
   const avg = reviews.length ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10 : 0
-  const rows = useMemo(() => reviews.filter((r) => (!star || r.rating === star) && [r.name, r.comment].some((v) => (v || '').toLowerCase().includes(q.trim().toLowerCase()))), [reviews, q, star])
+  const rows = useMemo(
+    () =>
+      reviews.filter(
+        (r) =>
+          (!star || r.rating === star) &&
+          [r.name, r.comment].some((v) => (v || '').toLowerCase().includes(q.trim().toLowerCase()))
+      ),
+    [reviews, q, star]
+  )
   const del = async (id: string) => {
     if (!confirm('Delete this review? This cannot be undone.')) return
     const { error } = await supabase.from('reviews').delete().eq('id', id)
     if (error) return toast('Delete failed: ' + error.message)
-    toast('Review deleted'); reload()
+    toast('Review deleted')
+    reload()
   }
   const hide = async (r: Review) => {
     const { data, error } = await supabase.from('reviews').update({ approved: r.approved === false }).eq('id', r.id).select()
     if (error) return toast('Failed: ' + error.message)
     if (!data || data.length === 0) return toast('Nothing was updated - check the Supabase update policy')
-    toast(r.approved === false ? 'Review is public again' : 'Review hidden from the public page'); reload()
+    toast(r.approved === false ? 'Review is public again' : 'Review hidden from the public page')
+    reload()
   }
   return (
     <>
@@ -508,72 +1031,169 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
         <Stat label="Hidden" value={String(reviews.filter((r) => r.approved === false).length)} sub="Not shown on /reviews" />
       </Grid>
       <div className="flex flex-wrap gap-2 mb-4">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or comment..." aria-label="Search reviews" className="flex-1 min-w-[220px] h-11 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 focus:border-[#D4AF37] outline-none rounded-xl px-4 text-sm" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search name or comment..."
+          aria-label="Search reviews"
+          className="flex-1 min-w-[220px] h-11 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 focus:border-[#D4AF37] outline-none rounded-xl px-4 text-sm"
+        />
         <select value={star} onChange={(e) => setStar(Number(e.target.value))} aria-label="Filter by rating" className="ac-select h-11 px-3 rounded-xl">
-          <option value={0}>All ratings</option>{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n} stars</option>)}
+          <option value={0}>All ratings</option>
+          {[5, 4, 3, 2, 1].map((n) => (
+            <option key={n} value={n}>
+              {n} stars
+            </option>
+          ))}
         </select>
-        <a href="/reviews" target="_blank" rel="noopener noreferrer" className="ac-pill !h-11">View public page →</a>
+        <a href="/reviews" target="_blank" rel="noopener noreferrer" className="ac-pill !h-11">
+          View public page →
+        </a>
       </div>
-      <div className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden"><div className="overflow-x-auto">
-        <table className="admin-table ac-orders">
-          <thead><tr><th>Name</th><th>Rating</th><th>Comment</th><th>Date</th><th>Actions</th></tr></thead>
-          <tbody>
-            {loading ? <tr><td colSpan={5} className="text-center text-gray-500 !py-8">Loading...</td></tr>
-              : rows.length === 0 ? <tr><td colSpan={5} className="text-center text-gray-500 !py-8">{reviews.length ? 'No reviews match.' : 'No reviews yet. Share the Review Stand QR to collect the first one.'}</td></tr>
-              : rows.map((r) => (
-                <tr key={r.id} className="ac-row">
-                  <td className="font-bold">{r.name}{r.approved === false && <span className="ml-2 text-[9px] font-semibold bg-[#f59e0b]/20 text-[#f59e0b] px-1.5 py-0.5 rounded align-middle">HIDDEN</span>}</td>
-                  <td className="whitespace-nowrap"><span className="text-[#D4AF37]">{'★'.repeat(r.rating)}</span><span className="text-[#2A2A2A]">{'★'.repeat(Math.max(0, 5 - r.rating))}</span></td>
-                  <td className="text-gray-300 max-w-md"><p className="line-clamp-2" title={r.comment}>{r.comment}</p></td>
-                  <td className="text-[#A1A1A1] whitespace-nowrap">{dateText(r.created_at)}</td>
-                  <td><div className="flex gap-1.5">
-                    <button onClick={() => hide(r)} className="ac-mini">{r.approved === false ? 'Show' : 'Hide'}</button>
-                    <button onClick={() => del(r.id)} className="ac-mini ac-mini-red">Delete</button>
-                  </div></td>
+      <div className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="admin-table ac-orders">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Rating</th>
+                <th>Comment</th>
+                <th>Date</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="text-center text-gray-500 !py-8">
+                    Loading...
+                  </td>
                 </tr>
-              ))}
-          </tbody>
-        </table>
-      </div></div>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="text-center text-gray-500 !py-8">
+                    {reviews.length ? 'No reviews match.' : 'No reviews yet. Share the Review Stand QR to collect the first one.'}
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r) => (
+                  <tr key={r.id} className="ac-row">
+                    <td className="font-bold">
+                      {r.name}
+                      {r.approved === false && (
+                        <span className="ml-2 text-[9px] font-semibold bg-[#f59e0b]/20 text-[#f59e0b] px-1.5 py-0.5 rounded align-middle">
+                          HIDDEN
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      <span className="text-[#D4AF37]">{'★'.repeat(r.rating)}</span>
+                      <span className="text-[#2A2A2A]">{'★'.repeat(Math.max(0, 5 - r.rating))}</span>
+                    </td>
+                    <td className="text-gray-300 max-w-md">
+                      <p className="line-clamp-2" title={r.comment}>
+                        {r.comment}
+                      </p>
+                    </td>
+                    <td className="text-[#A1A1A1] whitespace-nowrap">{dateText(r.created_at)}</td>
+                    <td>
+                      <div className="flex gap-1.5">
+                        <button onClick={() => hide(r)} className="ac-mini">
+                          {r.approved === false ? 'Show' : 'Hide'}
+                        </button>
+                        <button onClick={() => del(r.id)} className="ac-mini ac-mini-red">
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </>
   )
 }
 
 // ---------------- Scan Analytics ----------------
 function AnalyticsSection({ profiles }: SP) {
-  const act = active(profiles)
+  const { showDemos } = useAdmin()
+  const act = active(profiles).filter((p) => (showDemos ? true : !isDemoProfile(p)))
   const now = new Date()
   const months = Array.from({ length: 6 }, (_, i) => {
     const t = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1)
-    return { label: t.toLocaleDateString('en-US', { month: 'short' }), n: act.filter((p) => { const d = dateOf(p.created_at); return !!d && d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() }).length }
+    return {
+      label: t.toLocaleDateString('en-US', { month: 'short' }),
+      n: act.filter((p) => {
+        const d = dateOf(p.created_at)
+        return !!d && d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth()
+      }).length,
+    }
   })
   const max = Math.max(1, ...months.map((m) => m.n))
-  const themes = Object.entries(act.reduce<Record<string, number>>((acc, p) => { const t = themeOf(p); acc[t] = (acc[t] || 0) + 1; return acc }, {})).sort((a, b) => b[1] - a[1])
+  const themes = Object.entries(
+    act.reduce<Record<string, number>>((acc, p) => {
+      const t = themeOf(p)
+      acc[t] = (acc[t] || 0) + 1
+      return acc
+    }, {})
+  ).sort((a, b) => b[1] - a[1])
   const pct = (n: number) => (act.length ? Math.round((n / act.length) * 100) : 0)
+
   return (
     <>
-      <Note><b className="text-white">Tap and QR-scan counts are not collected yet</b>, so none are shown (no made-up numbers). Below is what your data can already tell you. Real scan counts need a small tracking table plus one line on the public profile page - ask and I will add it.</Note>
+      <Note>
+        Showing analytics for {act.length} {showDemos ? 'active profiles (including demos)' : 'real client profiles (demos excluded)'}.
+      </Note>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <Card title="New clients - last 6 months">
           <div className="flex items-end gap-3 h-40" role="img" aria-label="New clients by month">
             {months.map((m) => (
               <div key={m.label} className="flex-1 flex flex-col items-center justify-end h-full gap-1">
                 <span className="text-[10px] text-[#A1A1A1]">{m.n || ''}</span>
-                <div className="w-full rounded-t-md bg-gradient-to-t from-[#D4AF37]/40 to-[#FFC21C]" style={{ height: `${Math.max(m.n ? 6 : 2, (m.n / max) * 100)}%`, opacity: m.n ? 1 : 0.25 }} />
+                <div
+                  className="w-full rounded-t-md bg-gradient-to-t from-[#D4AF37]/40 to-[#FFC21C]"
+                  style={{ height: `${Math.max(m.n ? 6 : 2, (m.n / max) * 100)}%`, opacity: m.n ? 1 : 0.25 }}
+                />
                 <span className="text-[10px] uppercase tracking-[1px] text-[#A1A1A1]">{m.label}</span>
               </div>
             ))}
           </div>
         </Card>
         <Card title="Themes in use" sub={`${act.length} live profiles`}>
-          {themes.length === 0 ? <Empty>No profiles yet.</Empty> : <div className="space-y-3">{themes.map(([t, n]) => (
-            <div key={t}><div className="flex justify-between text-[12px] mb-1"><span>{t}</span><b>{n}</b></div><Bar pct={pct(n)} /></div>
-          ))}</div>}
+          {themes.length === 0 ? (
+            <Empty>No profiles yet.</Empty>
+          ) : (
+            <div className="space-y-3">
+              {themes.map(([t, n]) => (
+                <div key={t}>
+                  <div className="flex justify-between text-[12px] mb-1">
+                    <span>{t}</span>
+                    <b>{n}</b>
+                  </div>
+                  <Bar pct={pct(n)} />
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
         <Card title="Profile completeness">
           <div className="space-y-3">
-            {[['Has payment QR', act.filter((p) => p.gcash_qr_url || p.maya_qr_url).length], ['Has email', act.filter((p) => p.email).length], ['Has phone', act.filter((p) => p.phone).length], ['Has profile photo', act.filter((p) => p.hero_image || p.avatar_url).length]].map(([l, n]) => (
-              <div key={l as string}><div className="flex justify-between text-[12px] mb-1"><span>{l}</span><b>{pct(n as number)}%</b></div><Bar pct={pct(n as number)} /></div>
+            {[
+              ['Has payment QR', act.filter((p) => p.gcash_qr_url || p.maya_qr_url).length],
+              ['Has email', act.filter((p) => p.email).length],
+              ['Has phone', act.filter((p) => p.phone).length],
+              ['Has profile photo', act.filter((p) => p.hero_image || p.avatar_url).length],
+            ].map(([l, n]) => (
+              <div key={l as string}>
+                <div className="flex justify-between text-[12px] mb-1">
+                  <span>{l}</span>
+                  <b>{pct(n as number)}%</b>
+                </div>
+                <Bar pct={pct(n as number)} />
+              </div>
             ))}
           </div>
         </Card>
@@ -584,16 +1204,40 @@ function AnalyticsSection({ profiles }: SP) {
 
 // ---------------- Content CMS ----------------
 function CmsSection({ profiles, loading }: SP) {
+  const { showDemos } = useAdmin()
+  const list = profiles.filter((p) => (showDemos ? true : !isDemoProfile(p)))
+
   return (
     <>
-      <Note>Client page content (name, bio, about, photos, gallery, socials, theme, payment QR) is edited per client in the dashboard editor. Homepage and pricing wording lives in the site code.</Note>
-      <Card title="Edit client page content" sub={`${profiles.length} profiles`}>
-        {loading ? <Empty>Loading...</Empty> : profiles.length === 0 ? <Empty>No profiles yet.</Empty> : (
+      <Note>
+        Client page content (name, bio, about, photos, gallery, socials, theme, payment QR) is edited per client in the dashboard editor. Homepage and pricing wording lives in the site code.
+      </Note>
+      <Card title="Edit client page content" sub={`${list.length} profiles`}>
+        {loading ? (
+          <Empty>Loading...</Empty>
+        ) : list.length === 0 ? (
+          <Empty>No real client profiles yet.</Empty>
+        ) : (
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {profiles.map((p) => (
+            {list.map((p) => (
               <li key={p.username} className="flex items-center gap-3 rounded-xl bg-[#0A0A0A] border border-[#1E1E1E] px-3 py-2.5">
-                <div className="min-w-0 flex-1"><p className="text-[13px] font-semibold truncate">{nameOf(p)}{p.is_active === false && <span className="ml-2 text-[9px] text-[#f59e0b]">HIDDEN</span>}</p><p className="text-[11px] text-[#A1A1A1] truncate">/{p.username} • {p.bio ? 'Has bio' : 'No bio yet'} • {Array.isArray(p.gallery) ? p.gallery.length : 0} photos</p></div>
-                <Link href={`/dashboard?edit=${encodeURIComponent(p.username)}`} className="ac-mini ac-mini-gold !inline-flex items-center">Edit content →</Link>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold truncate">
+                    {nameOf(p)}
+                    {isDemoProfile(p) && (
+                      <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-[#FFC21C]/20 text-[#FFC21C]">
+                        DEMO
+                      </span>
+                    )}
+                    {p.is_active === false && <span className="ml-2 text-[9px] text-[#f59e0b]">HIDDEN</span>}
+                  </p>
+                  <p className="text-[11px] text-[#A1A1A1] truncate">
+                    /{p.username} • {p.bio ? 'Has bio' : 'No bio yet'} • {Array.isArray(p.gallery) ? p.gallery.length : 0} photos
+                  </p>
+                </div>
+                <Link href={`/dashboard?edit=${encodeURIComponent(p.username)}`} className="ac-mini ac-mini-gold !inline-flex items-center">
+                  Edit content →
+                </Link>
               </li>
             ))}
           </ul>
@@ -605,140 +1249,281 @@ function CmsSection({ profiles, loading }: SP) {
 
 // ---------------- Packages & Pricing ----------------
 function PricingSection({ profiles }: SP) {
-  const act = active(profiles).filter((p) => payOf(p) === 'paid')
-  const amountOf = (p: Row) => {
-    const stored = Number(p.plan_amount)
-    return Number.isFinite(stored) && stored > 0 ? stored : PKG[pkgOf(p)].price
-  }
+  // Always exclude demos from revenue counts.
+  const act = active(profiles).filter((p) => !isDemoProfile(p) && payOf(p) === 'paid')
   const rows = (Object.keys(PKG) as (keyof typeof PKG)[]).map((k) => {
     const planRows = act.filter((p) => pkgOf(p) === k)
-    return { k, ...PKG[k], n: planRows.length, revenue: planRows.reduce((sum, p) => sum + amountOf(p), 0) }
+    return { k, ...PKG[k], n: planRows.length, revenue: planRows.reduce((sum, p) => sum + getPlanAmount(p), 0) }
   })
   const total = rows.reduce((s, r) => s + r.revenue, 0)
   return (
     <>
-      <Note>Prices are read-only here. They are set in the site code (the PRICES / PKG values in the admin pages and components/Pricing.tsx), so the public page and this console always agree.</Note>
+      <Note>
+        Prices are read-only here (synced with components/Pricing.tsx). Paid order counts &amp; revenue exclude demo accounts.
+      </Note>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         {rows.map((r) => (
           <Card key={r.k} title={r.label} sub={r.k === 'card' ? 'Black or white NFC card + landing page' : 'Landing page only'}>
-            <p className="ac-title text-[34px] font-bold">{money(r.price)} <span className="text-[12px] font-normal text-[#A1A1A1]">one-time</span></p>
-            <div className="grid grid-cols-2 gap-3 mt-4 text-[12px]"><div><p className="text-[#A1A1A1] uppercase tracking-[1.2px] text-[10px] font-bold">Paid orders</p><p className="text-white font-bold text-lg">{r.n}</p></div><div><p className="text-[#A1A1A1] uppercase tracking-[1.2px] text-[10px] font-bold">Revenue</p><p className="text-white font-bold text-lg">{money(r.revenue)}</p></div></div>
-            <div className="mt-3"><Bar pct={total ? (r.revenue / total) * 100 : 0} /><p className="text-[10px] text-[#A1A1A1] mt-1">{total ? Math.round((r.revenue / total) * 100) : 0}% of revenue</p></div>
+            <p className="ac-title text-[34px] font-bold">
+              {money(r.price)} <span className="text-[12px] font-normal text-[#A1A1A1]">one-time</span>
+            </p>
+            <div className="grid grid-cols-2 gap-3 mt-4 text-[12px]">
+              <div>
+                <p className="text-[#A1A1A1] uppercase tracking-[1.2px] text-[10px] font-bold">Paid real orders</p>
+                <p className="text-white font-bold text-lg">{r.n}</p>
+              </div>
+              <div>
+                <p className="text-[#A1A1A1] uppercase tracking-[1.2px] text-[10px] font-bold">Revenue</p>
+                <p className="text-white font-bold text-lg">{money(r.revenue)}</p>
+              </div>
+            </div>
+            <div className="mt-3">
+              <Bar pct={total ? (r.revenue / total) * 100 : 0} />
+              <p className="text-[10px] text-[#A1A1A1] mt-1">{total ? Math.round((r.revenue / total) * 100) : 0}% of revenue</p>
+            </div>
           </Card>
         ))}
       </div>
-      <Card title="" sub="Shown on the public pricing section"><p className="text-[13px] text-[#A1A1A1]">After 1 year: <b className="text-white"></b> to keep a profile live, or <b className="text-white"></b>.</p></Card>
     </>
   )
 }
 
 // ---------------- Admin Account ----------------
 function AccountSection({ toast }: SP) {
+  const { logout } = useAdmin()
   const [pwSet, setPwSet] = useState<boolean | null>(null)
   useEffect(() => {
     let alive = true
     fetch('/api/admin/status', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { pwSet: false }))
-      .then((data) => { if (alive) setPwSet(!!data?.pwSet) })
-      .catch(() => { if (alive) setPwSet(false) })
-    return () => { alive = false }
+      .then((data) => {
+        if (alive) setPwSet(!!data?.pwSet)
+      })
+      .catch(() => {
+        if (alive) setPwSet(false)
+      })
+    return () => {
+      alive = false
+    }
   }, [])
   const items: [string, boolean, string][] = [
-    ['Admin password configured', pwSet === true, pwSet === null ? 'Checking...' : pwSet ? 'ADMIN_PASSWORD is set on the server' : 'Set ADMIN_PASSWORD in .env.local and Vercel'],
-    ['Site URL', !!process.env.NEXT_PUBLIC_SITE_URL, process.env.NEXT_PUBLIC_SITE_URL ? SITE_URL : `Using default ${SITE_URL} - set NEXT_PUBLIC_SITE_URL to change`],
+    [
+      'Admin password configured',
+      pwSet === true,
+      pwSet === null ? 'Checking...' : pwSet ? 'ADMIN_PASSWORD is set on the server' : 'Set ADMIN_PASSWORD in .env.local and Vercel',
+    ],
+    [
+      'Site URL',
+      !!process.env.NEXT_PUBLIC_SITE_URL,
+      process.env.NEXT_PUBLIC_SITE_URL ? SITE_URL : `Using default ${SITE_URL} - set NEXT_PUBLIC_SITE_URL to change`,
+    ],
     ['Demo profile', true, `View Demo opens /${DEMO}`],
   ]
-  const logout = async () => { try { sessionStorage.removeItem(AUTH_KEY) } catch {} ; window.dispatchEvent(new Event('tv-admin-auth')); toast('Logged out'); try { await fetch('/api/admin/login', { method: 'DELETE' }) } catch {} }
+  const handleLogout = async () => {
+    toast('Logged out')
+    await logout()
+  }
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <Card title="Account & settings" sub="Read from your environment variables">
-        <ul className="space-y-2">{items.map(([l, ok, d]) => (
-          <li key={l} className="flex items-start gap-3 rounded-xl bg-[#0A0A0A] border border-[#1E1E1E] px-3 py-2.5">
-            <span className={ok ? 'text-[#00D632]' : 'text-[#FFC21C]'}><i className={`fa-solid ${ok ? 'fa-circle-check' : 'fa-triangle-exclamation'}`} aria-hidden="true" /></span>
-            <div><p className="text-[13px] font-semibold">{l}</p><p className="text-[11px] text-[#A1A1A1] break-all">{d}</p></div>
-          </li>))}</ul>
-        <button onClick={logout} className="ac-mini ac-mini-red !h-10 mt-4">Safe Logout</button>
+        <ul className="space-y-2">
+          {items.map(([l, ok, d]) => (
+            <li key={l} className="flex items-start gap-3 rounded-xl bg-[#0A0A0A] border border-[#1E1E1E] px-3 py-2.5">
+              <span className={ok ? 'text-[#00D632]' : 'text-[#FFC21C]'}>
+                <i className={`fa-solid ${ok ? 'fa-circle-check' : 'fa-triangle-exclamation'}`} aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-[13px] font-semibold">{l}</p>
+                <p className="text-[11px] text-[#A1A1A1] break-all">{d}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <button onClick={() => void handleLogout()} className="ac-mini ac-mini-red !h-10 mt-4">
+          Safe Logout
+        </button>
       </Card>
-      <Card title="Security notice">
-        <p className="text-[13px] text-[#A1A1A1] leading-relaxed">The admin password is checked on the server using <b className="text-white">ADMIN_PASSWORD</b> and is never included in the browser bundle. It keeps casual visitors out but is <b className="text-white">not real security</b>, and your Supabase policies are open. Before storing sensitive customer data, move the admin to Supabase Auth with row-level security that only allows your admin account.</p>
+      <Card title="Admin Access Control">
+        <p className="text-[13px] text-[#A1A1A1] leading-relaxed">
+          Admin routes (<code className="text-white">/admin/*</code>) are protected by Supabase Auth middleware checking <b className="text-white">profiles.is_admin</b>, and server actions re-verify admin privileges on every write.
+        </p>
       </Card>
     </div>
   )
 }
 
-const CARDS_SECTION = { title: 'NFC Cards & URLs', sub: 'Every client link, ready to write to a card or print as a QR', View: CardsSection }
+function ProfilesSectionWrapper(props: SP) {
+  return (
+    <Suspense fallback={<div className="text-sm text-gray-500 py-8">Loading profiles...</div>}>
+      <BusinessProfilesSection
+        profiles={props.profiles}
+        cards={props.cards}
+        loading={props.loading}
+        reload={props.reload}
+        toast={props.toast}
+        onProfileUpdated={props.onProfileUpdated}
+      />
+    </Suspense>
+  )
+}
+
+const CARDS_SECTION = {
+  title: 'NFC Cards & URLs',
+  sub: 'Real-order Print Queue, printable sheet, client URLs, and pre-sale inventory',
+  View: CardsSection,
+}
+const PRICING_SECTION = {
+  title: 'Packages & Pricing',
+  sub: 'Package prices with real orders and revenue per package',
+  View: PricingSection,
+}
 
 const SECTIONS: Record<string, { title: string; sub: string; View: (p: SP) => JSX.Element }> = {
-  // The sidebar links to /admin/nfc. Keep "cards" as an alias for old links.
   nfc: CARDS_SECTION,
   cards: CARDS_SECTION,
-  'review-stands': { title: 'Review Stands & QRs', sub: 'Printable QR stands that send customers to leave a review', View: ReviewStandsSection },
-  demos: { title: 'Live Test Demos', sub: 'Open or scan any profile to test what customers see', View: DemosSection },
-  feedbacks: { title: 'User Feedbacks', sub: 'Read, hide or delete customer reviews', View: FeedbacksSection },
-  analytics: { title: 'Scan Analytics', sub: 'Growth and profile insights from your current data', View: AnalyticsSection },
-  cms: { title: 'Content CMS', sub: 'Jump straight into editing any client page', View: CmsSection },
-  pricing: { title: 'Packages & Pricing', sub: 'Package prices with orders and revenue per package', View: PricingSection },
-  account: { title: 'Admin Account', sub: 'Access, environment status and security', View: AccountSection },
+  profiles: {
+    title: 'Business Profiles',
+    sub: '7-step onboarding checklists, missing info fixes, and client reminders',
+    View: ProfilesSectionWrapper,
+  },
+  'review-stands': {
+    title: 'Review Stands & QRs',
+    sub: 'Printable QR stands that send customers to leave a review',
+    View: ReviewStandsSection,
+  },
+  demos: {
+    title: 'Live Test Demos',
+    sub: 'Open or scan any profile to test what customers see',
+    View: DemosSection,
+  },
+  feedbacks: {
+    title: 'User Feedbacks',
+    sub: 'Read, hide or delete customer reviews',
+    View: FeedbacksSection,
+  },
+  analytics: {
+    title: 'Scan Analytics',
+    sub: 'Growth and profile insights from your current data',
+    View: AnalyticsSection,
+  },
+  cms: {
+    title: 'Content CMS',
+    sub: 'Jump straight into editing any client page',
+    View: CmsSection,
+  },
+  packages: PRICING_SECTION,
+  pricing: PRICING_SECTION,
+  account: {
+    title: 'Admin Account',
+    sub: 'Access, environment status and security',
+    View: AccountSection,
+  },
 }
 
 export default function AdminSection({ params }: { params: { section: string } }) {
-  const [authed, setAuthed] = useState<boolean | null>(null)
-  const [profiles, setProfiles] = useState<Row[]>([])
+  const { authed, authChecked } = useAdmin()
+  const [profiles, setProfiles] = useState<AdminProfileRow[]>([])
+  const [cards, setCards] = useState<AdminCardRow[]>([])
   const [reviews, setReviews] = useState<Review[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
 
-  const toast = useCallback((m: string) => { setMsg(m); setTimeout(() => setMsg(''), 2200) }, [])
-  useEffect(() => {
-    const sync = () => { try { setAuthed(sessionStorage.getItem(AUTH_KEY) === '1') } catch { setAuthed(false) } }
-    sync()
-    window.addEventListener('tv-admin-auth', sync)
-    return () => window.removeEventListener('tv-admin-auth', sync)
+  const toast = useCallback((m: string) => {
+    setMsg(m)
+    setTimeout(() => setMsg(''), 2200)
   }, [])
 
   const load = useCallback(async () => {
-    setLoading(true); setError('')
+    setLoading(true)
+    setError('')
     let { data, error: err } = await supabase.from('profiles').select('*').order('created_at', { ascending: false })
-    if (err) { const retry = await supabase.from('profiles').select('*'); data = retry.data; err = retry.error }
+    if (err) {
+      const retry = await supabase.from('profiles').select('*')
+      data = retry.data
+      err = retry.error
+    }
     if (err) setError(err.message)
-    setProfiles((data as Row[]) || [])
-    const rv = await supabase.from('reviews').select('*').order('created_at', { ascending: false })
+    setProfiles((data as AdminProfileRow[]) || [])
+
+    const [cardsRes, rv] = await Promise.all([
+      listAllCardsAction().catch(() => ({ ok: false as const, error: 'Could not load cards.' })),
+      supabase.from('reviews').select('*').order('created_at', { ascending: false }),
+    ])
+    if (cardsRes.ok) setCards(cardsRes.cards)
     if (!rv.error) setReviews((rv.data as Review[]) || [])
     setLoading(false)
   }, [])
-  useEffect(() => { if (authed) load() }, [authed, load])
 
-  if (authed === null) return <div className="min-h-screen bg-[#050505]" />
-  if (!authed) {
-    return (
-      <div className="min-h-screen bg-[#050505] text-white flex items-center justify-center p-4">
-        <div className="w-full max-w-sm bg-[#121214] border border-[#2A2A2A] rounded-3xl p-6 text-center space-y-4">
-          <h1 className="text-xl font-bold">TapVinci Admin</h1><p className="text-xs text-gray-500">Please log in first.</p>
-          <Link href="/admin" className="block h-11 leading-[44px] rounded-xl bg-[#E8C766] hover:bg-[#D4AF37] text-black font-bold text-sm">Go to admin login</Link>
-        </div>
-      </div>
+  useEffect(() => {
+    if (authed) void load()
+  }, [authed, load])
+
+  const handleProfileUpdated = useCallback((updated: AdminProfileRow) => {
+    setProfiles((list) =>
+      list.map((row) =>
+        (row.id && updated.id && row.id === updated.id) || row.username === updated.username
+          ? { ...row, ...updated }
+          : row
+      )
     )
-  }
+  }, [])
+
+  if (!authChecked) return <div className="min-h-screen bg-[#050505]" />
+  if (!authed) return <div className="min-h-screen bg-[#050505]" />
+
   const sec = SECTIONS[params.section]
   if (!sec) {
-    return <div className="min-h-screen bg-[#050505] text-white p-8"><h1 className="ac-title text-2xl font-bold">Section not found</h1><Link href="/admin/overview" className="text-[#D4AF37] underline text-sm">Back to Overview</Link></div>
+    return (
+      <div className="min-h-screen bg-[#050505] text-white p-8">
+        <h1 className="ac-title text-2xl font-bold">Section not found</h1>
+        <Link href="/admin/overview" className="text-[#D4AF37] underline text-sm">
+          Back to Overview
+        </Link>
+      </div>
+    )
   }
   const View = sec.View
   return (
     <div className="min-h-screen bg-[#050505] text-white p-4 md:p-8">
       <div className="max-w-[1400px] mx-auto">
         <div className="flex flex-wrap justify-between items-start gap-4 mb-6">
-          <div><h1 className="ac-title text-2xl md:text-[28px] font-bold">{sec.title}</h1><p className="text-[12px] text-[#A1A1A1] mt-1">{sec.sub}</p></div>
+          <div>
+            <h1 className="ac-title text-2xl md:text-[28px] font-bold">{sec.title}</h1>
+            <p className="text-[12px] text-[#A1A1A1] mt-1">{sec.sub}</p>
+          </div>
           <div className="flex flex-wrap gap-2">
-            <Link href="/admin" className="ac-pill">Orders &amp; Sales</Link>
-            <button onClick={load} className="ac-pill">{loading ? 'Refreshing...' : 'Refresh'}</button>
+            <Link href="/admin/overview" className="ac-pill">
+              Overview
+            </Link>
+            <Link href="/admin" className="ac-pill">
+              Orders &amp; Sales
+            </Link>
+            <button onClick={() => void load()} className="ac-pill">
+              {loading ? 'Refreshing...' : 'Refresh'}
+            </button>
           </div>
         </div>
-        {error && <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 text-red-300 text-sm px-4 py-3" role="alert">Could not load profiles: {error}</div>}
-        <View profiles={profiles} reviews={reviews} loading={loading} reload={load} toast={toast} />
+        {error && (
+          <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 text-red-300 text-sm px-4 py-3" role="alert">
+            Could not load profiles: {error}
+          </div>
+        )}
+        <View
+          profiles={profiles}
+          cards={cards}
+          reviews={reviews}
+          loading={loading}
+          reload={load}
+          toast={toast}
+          onProfileUpdated={handleProfileUpdated}
+        />
       </div>
-      {msg && <div className="success-toast" role="status">{msg}</div>}
+      {msg && (
+        <div className="success-toast" role="status">
+          {msg}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,8 +1,10 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase-browser'
+import { resolveAdminProfile } from '@/lib/admin-auth'
 import Dial from './Dial'
 
 const SOCIALS = [
@@ -30,7 +32,87 @@ const linkIcons: Record<string, string> = {
 }
 
 export default function HamburgerMenu() {
+  const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
+  const [authStatus, setAuthStatus] = useState<'loading' | 'signed_out' | 'signed_in'>('loading')
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [myUsername, setMyUsername] = useState<string | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
+
+  const syncAuth = useCallback(async () => {
+    const supabase = createClient()
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+
+      let user = session?.user ?? null
+      const { data: userData, error: userError } = await supabase.auth.getUser()
+
+      if (!userError) {
+        user = userData?.user ?? null
+      } else if (!session?.user) {
+        user = null
+      }
+
+      if (!user) {
+        setAuthStatus('signed_out')
+        setIsAdmin(false)
+        setMyUsername(null)
+        return
+      }
+
+      const resolved = await resolveAdminProfile(supabase, user)
+      setAuthStatus('signed_in')
+      setIsAdmin(resolved.isAdmin)
+      setMyUsername(resolved.username)
+    } catch {
+      setAuthStatus('signed_out')
+      setIsAdmin(false)
+      setMyUsername(null)
+    }
+  }, [])
+
+  useEffect(() => {
+    void syncAuth()
+    const supabase = createClient()
+    const { data: sub } = supabase.auth.onAuthStateChange(() => {
+      void syncAuth()
+    })
+
+    return () => {
+      sub.subscription.unsubscribe()
+    }
+  }, [syncAuth])
+
+  useEffect(() => {
+    if (isOpen) {
+      void syncAuth()
+    }
+  }, [isOpen, syncAuth])
+
+  const handleLogout = async () => {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      const supabase = createClient()
+      await supabase.auth.signOut()
+      try {
+        sessionStorage.removeItem('tapvinci_admin_ok')
+      } catch {}
+      window.dispatchEvent(new Event('tv-admin-auth'))
+      try {
+        await fetch('/api/admin/login', { method: 'DELETE' })
+      } catch {}
+      setAuthStatus('signed_out')
+      setIsAdmin(false)
+      setMyUsername(null)
+      setIsOpen(false)
+      router.refresh()
+    } finally {
+      setSigningOut(false)
+    }
+  }
 
   useEffect(() => {
     if (isOpen) {
@@ -117,24 +199,69 @@ export default function HamburgerMenu() {
           {/* 3. [24px spacer] */}
           <div className="menu-spacer-24" aria-hidden="true" />
 
-          {/* 4. Open Dashboard (gold) + 5. View Demo (dark) */}
+          {/* 4. Open Dashboard / Create a Profile (gold) + 5. View Demo (dark) */}
           <div className="menu-btn-stack">
-            <Link
-              href="/dashboard"
-              className="menu-btn menu-btn-gold menu-anim"
-              onClick={close}
-              style={{ ['--i' as any]: 6, borderRadius: '24px' }}
-            >
-              Create a Profile
-            </Link>
-            <Link
-              href="/shua"
-              className="menu-btn menu-btn-dark menu-anim"
-              onClick={close}
-              style={{ ['--i' as any]: 6, borderRadius: '24px' }}
-            >
-              View Demo
-            </Link>
+            {authStatus === 'loading' ? (
+              <>
+                <div
+                  className="menu-btn menu-btn-dark opacity-50"
+                  style={{ borderRadius: '24px' }}
+                  aria-hidden="true"
+                />
+                <div
+                  className="menu-btn menu-btn-dark opacity-40"
+                  style={{ borderRadius: '24px' }}
+                  aria-hidden="true"
+                />
+              </>
+            ) : authStatus === 'signed_in' ? (
+              <>
+                <Link
+                  href={myUsername ? `/dashboard?edit=${encodeURIComponent(myUsername)}` : '/dashboard'}
+                  className="menu-btn menu-btn-gold menu-anim"
+                  onClick={close}
+                  style={{ ['--i' as any]: 6, borderRadius: '24px' }}
+                >
+                  Dashboard
+                </Link>
+                <Link
+                  href="/shua"
+                  className="menu-btn menu-btn-dark menu-anim"
+                  onClick={close}
+                  style={{ ['--i' as any]: 6, borderRadius: '24px' }}
+                >
+                  View Demo
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  disabled={signingOut}
+                  className="menu-btn menu-btn-dark menu-anim disabled:opacity-50"
+                  style={{ ['--i' as any]: 6, borderRadius: '24px' }}
+                >
+                  {signingOut ? 'Logging out...' : 'Log out'}
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/dashboard"
+                  className="menu-btn menu-btn-gold menu-anim"
+                  onClick={close}
+                  style={{ ['--i' as any]: 6, borderRadius: '24px' }}
+                >
+                  Create a Profile
+                </Link>
+                <Link
+                  href="/shua"
+                  className="menu-btn menu-btn-dark menu-anim"
+                  onClick={close}
+                  style={{ ['--i' as any]: 6, borderRadius: '24px' }}
+                >
+                  View Demo
+                </Link>
+              </>
+            )}
           </div>
 
           {/* 6. [flex-1 spacer to push footer down] */}
@@ -161,7 +288,9 @@ export default function HamburgerMenu() {
             </p>
 
             {/* · Admin - ABSOLUTE LAST ELEMENT - OWNER-ONLY LOWKEY - NO ICON, NO BUTTON */}
-            <Link href="/admin" className="admin-lowkey menu-fade" onClick={close} style={{ ['--i' as any]: 7 } as any}>-ADMIN</Link>
+            {authStatus === 'signed_in' && isAdmin && (
+              <Link href="/admin" className="admin-lowkey menu-fade" onClick={close} style={{ ['--i' as any]: 7 } as any}>-ADMIN</Link>
+            )}
           </div>
         </div>
       </aside>

@@ -1,0 +1,387 @@
+import { DEFAULT_SOCIALS } from './profile-config'
+
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
+
+export const DEMO_USERNAMES = ['tapvinci', 'shuashushu', 'shua'] as const
+
+export type FulfillmentStatus = 'pending' | 'printing' | 'shipped' | 'completed'
+export type RawFulfillmentStatus = FulfillmentStatus | 'vip'
+export type PaymentStatus = 'paid' | 'pending' | 'failed'
+export type PlanTier = 'digital' | 'card'
+
+export const FULFILLMENT_STAGES: readonly FulfillmentStatus[] = [
+  'pending',
+  'printing',
+  'shipped',
+  'completed',
+] as const
+
+export const PLAN_META = {
+  digital: { label: 'Digital Only', price: 399, note: 'Landing page only' },
+  card: { label: 'Card + Digital', price: 799, note: 'Includes NFC card' },
+} as const
+
+export const LEGACY_CARD_PRICE = 899
+
+export type AdminProfileRow = {
+  id?: string | null
+  owner_id?: string | null
+  username: string
+  name?: string | null
+  business?: string | null
+  title?: string | null
+  bio?: string | null
+  about?: string | null
+  phone?: string | null
+  email?: string | null
+  address?: string | null
+  mapsLink?: string | null
+  maps_link?: string | null
+  hero_image?: string | null
+  avatar_url?: string | null
+  gallery?: unknown[] | null
+  theme?: string | { pack?: string } | null
+  accent_color?: string | null
+  spotify_url?: string | null
+  socials?: Record<string, unknown> | null
+  socials_visible?: Record<string, boolean> | null
+  gcash_qr_url?: string | null
+  maya_qr_url?: string | null
+  receipt_url?: string | null
+  is_active?: boolean | null
+  is_demo?: boolean | null
+  is_admin?: boolean | null
+  role?: string | null
+  package?: string | null
+  plan_tier?: string | null
+  plan_amount?: number | string | null
+  payment_method?: string | null
+  payment_status?: string | null
+  paid_at?: string | null
+  fulfillment?: string | null
+  fulfilled_at?: string | null
+  courier?: string | null
+  tracking_number?: string | null
+  views?: number | null
+  created_at?: string | null
+  [key: string]: unknown
+}
+
+export type AdminCardRow = {
+  id: string
+  card_code: string
+  status: string | null
+  claimed_by: string | null
+  profile_id: string | null
+  claimed_at?: string | null
+  is_nfc_programmed?: boolean | null
+  created_at?: string | null
+}
+
+export type OnboardingCheckItem = {
+  key:
+    | 'profile_created'
+    | 'photo_uploaded'
+    | 'socials_added'
+    | 'qr_uploaded'
+    | 'email_added'
+    | 'card_claimed'
+    | 'card_shipped'
+  label: string
+  done: boolean
+  detail?: string
+}
+
+export type OnboardingSummary = {
+  items: OnboardingCheckItem[]
+  completedCount: number
+  totalCount: number
+  percent: number
+  isComplete: boolean
+  missingLabels: string[]
+  linkedCard: AdminCardRow | null
+}
+
+/**
+ * Both `tapvinci` (brand + admin) and `shuashushu` (founder personal demo) plus
+ * any explicit `is_demo`, `is_admin`, or `role === 'admin'` profile are demos
+ * and must never be counted as real revenue, Print Queue, or real pipeline.
+ */
+export function isDemoProfile(p: AdminProfileRow): boolean {
+  const username = String(p.username || '').trim().toLowerCase()
+  const role = String(p.role || '').trim().toLowerCase()
+  return (
+    p.is_demo === true ||
+    p.is_admin === true ||
+    role === 'admin' ||
+    (DEMO_USERNAMES as readonly string[]).includes(username)
+  )
+}
+
+export function getDisplayName(p: AdminProfileRow): string {
+  return String(p.name || p.business || p.username || '').trim()
+}
+
+export function getPlanTier(p: AdminProfileRow): PlanTier {
+  const tier = String(p.plan_tier || '').trim().toLowerCase()
+  if (tier === 'digital' || tier === 'digital_only') return 'digital'
+  if (tier === 'card' || tier === 'card_digital') return 'card'
+  return p.package === 'digital' ? 'digital' : 'card'
+}
+
+export function getPlanAmount(p: AdminProfileRow): number {
+  const stored = Number(p.plan_amount)
+  if (Number.isFinite(stored) && stored > 0) return stored
+  if (!p.plan_tier && p.package !== 'digital') return LEGACY_CARD_PRICE
+  return PLAN_META[getPlanTier(p)].price
+}
+
+export function getPlanInfo(p: AdminProfileRow) {
+  const tier = getPlanTier(p)
+  return {
+    tier,
+    label: PLAN_META[tier].label,
+    note: PLAN_META[tier].note,
+    amount: getPlanAmount(p),
+  }
+}
+
+export function getPaymentStatus(p: AdminProfileRow): PaymentStatus {
+  const raw = String(p.payment_status || '').trim().toLowerCase()
+  if (raw === 'pending' || raw === 'failed') return raw
+  return 'paid'
+}
+
+/**
+ * Single source of truth for Order fulfillment status across Overview,
+ * Orders & Sales, Print Queue, and Business Profiles.
+ */
+export function getFulfillmentStatus(p: AdminProfileRow): FulfillmentStatus {
+  const raw = String(p.fulfillment || '').trim().toLowerCase()
+  if (raw === 'printing' || raw === 'shipped' || raw === 'completed') return raw
+  return 'pending'
+}
+
+export function getRawFulfillmentStatus(p: AdminProfileRow): RawFulfillmentStatus {
+  const raw = String(p.fulfillment || '').trim().toLowerCase()
+  if (raw === 'vip') return 'vip'
+  return getFulfillmentStatus(p)
+}
+
+/**
+ * Cards to Print = count of active real orders where Payment is Paid and
+ * Fulfillment is Pending.
+ */
+export function isCardToPrint(p: AdminProfileRow): boolean {
+  return (
+    p.is_active !== false &&
+    !isDemoProfile(p) &&
+    getPaymentStatus(p) === 'paid' &&
+    getFulfillmentStatus(p) === 'pending'
+  )
+}
+
+/**
+ * Print Queue = active real orders where Payment is Paid and Fulfillment is
+ * Pending or Printing. Demo orders never enter the Print Queue.
+ */
+export function isInPrintQueue(p: AdminProfileRow): boolean {
+  if (p.is_active === false || isDemoProfile(p)) return false
+  if (getPaymentStatus(p) !== 'paid') return false
+  const ful = getFulfillmentStatus(p)
+  return ful === 'pending' || ful === 'printing'
+}
+
+const BARE_SOCIAL_PREFIXES = new Set([
+  ...Object.values(DEFAULT_SOCIALS)
+    .map((v) => v.trim().toLowerCase().replace(/\/+$/, ''))
+    .filter(Boolean),
+  'https://facebook.com',
+  'https://instagram.com',
+  'https://www.tiktok.com',
+  'https://tiktok.com',
+  'https://tiktok.com/@',
+  'https://m.me',
+  'https://linkedin.com/in',
+  'https://youtube.com',
+  'https://wa.me',
+])
+
+export function extractSocialUrl(value: unknown): string {
+  if (typeof value === 'string') return value.trim()
+  if (value && typeof value === 'object' && typeof (value as { url?: unknown }).url === 'string') {
+    return (value as { url: string }).url.trim()
+  }
+  return ''
+}
+
+export function hasRealSocialLink(socials: unknown): boolean {
+  if (!socials || typeof socials !== 'object') return false
+  for (const val of Object.values(socials as Record<string, unknown>)) {
+    const raw = extractSocialUrl(val)
+    if (!raw) continue
+    const normalized = raw.toLowerCase().replace(/\/+$/, '')
+    if (!BARE_SOCIAL_PREFIXES.has(normalized)) return true
+  }
+  return false
+}
+
+export function findCardForProfile(
+  profile: AdminProfileRow,
+  cards: AdminCardRow[]
+): AdminCardRow | null {
+  const pid = String(profile.id || '').trim()
+  const oid = String(profile.owner_id || '').trim()
+  if (!pid && !oid) return null
+
+  return (
+    cards.find((c) => {
+      if (pid && c.profile_id && c.profile_id === pid) return true
+      if (c.claimed_by && ((pid && c.claimed_by === pid) || (oid && c.claimed_by === oid))) {
+        return true
+      }
+      return false
+    }) || null
+  )
+}
+
+export function getOnboardingChecklist(
+  profile: AdminProfileRow,
+  cards: AdminCardRow[]
+): OnboardingSummary {
+  const linkedCard = findCardForProfile(profile, cards)
+  const ful = getFulfillmentStatus(profile)
+
+  const hasPhoto = Boolean((profile.hero_image || profile.avatar_url || '').toString().trim())
+  const hasSocials = hasRealSocialLink(profile.socials)
+  const hasQr = Boolean((profile.gcash_qr_url || profile.maya_qr_url || '').toString().trim())
+  const hasEmail = Boolean((profile.email || '').toString().trim())
+  const isCardClaimed = Boolean(
+    linkedCard && (linkedCard.claimed_by || String(linkedCard.status || '').toLowerCase() === 'claimed')
+  )
+  const isCardShipped = ful === 'shipped' || ful === 'completed'
+
+  const items: OnboardingCheckItem[] = [
+    {
+      key: 'profile_created',
+      label: 'Profile created',
+      done: Boolean(String(profile.username || '').trim()),
+      detail: profile.username ? `/${profile.username}` : undefined,
+    },
+    {
+      key: 'photo_uploaded',
+      label: 'Photo uploaded',
+      done: hasPhoto,
+    },
+    {
+      key: 'socials_added',
+      label: 'Social links added',
+      done: hasSocials,
+    },
+    {
+      key: 'qr_uploaded',
+      label: 'GCash / Maya QR uploaded',
+      done: hasQr,
+    },
+    {
+      key: 'email_added',
+      label: 'Email added',
+      done: hasEmail,
+      detail: hasEmail ? String(profile.email) : undefined,
+    },
+    {
+      key: 'card_claimed',
+      label: 'Card claimed',
+      done: isCardClaimed,
+      detail: linkedCard?.card_code || undefined,
+    },
+    {
+      key: 'card_shipped',
+      label: 'Card shipped',
+      done: isCardShipped,
+      detail: profile.courier
+        ? `${profile.courier}${profile.tracking_number ? ` · ${profile.tracking_number}` : ''}`
+        : undefined,
+    },
+  ]
+
+  const completedCount = items.filter((item) => item.done).length
+  const totalCount = items.length
+  const percent = Math.round((completedCount / totalCount) * 100)
+  const missingLabels = items.filter((item) => !item.done).map((item) => item.label)
+
+  return {
+    items,
+    completedCount,
+    totalCount,
+    percent,
+    isComplete: completedCount === totalCount,
+    missingLabels,
+    linkedCard,
+  }
+}
+
+export function buildReminderMessage(
+  profile: AdminProfileRow,
+  checklist: OnboardingSummary
+): string {
+  const clientName = getDisplayName(profile) || profile.username
+  const profileUrl = `${SITE_URL}/${profile.username}`
+  const editUrl = `${SITE_URL}/dashboard?edit=${encodeURIComponent(profile.username)}`
+  const missingText =
+    checklist.missingLabels.length > 0
+      ? checklist.missingLabels.map((label) => `- ${label}`).join('\n')
+      : '- Final review of your profile details'
+
+  return [
+    `Hi ${clientName}!`,
+    '',
+    `Your TapVinci profile is live at: ${profileUrl}`,
+    '',
+    `To complete your setup (${checklist.completedCount} of ${checklist.totalCount} done), we just need:`,
+    missingText,
+    '',
+    `You can update your profile anytime here: ${editUrl}`,
+    'Reply here if you need any help — thank you for choosing TapVinci!',
+  ].join('\n')
+}
+
+export function getMessengerUrl(profile: AdminProfileRow): string {
+  const raw = extractSocialUrl(profile.socials?.messenger)
+  if (raw && /^https?:\/\//i.test(raw) && !BARE_SOCIAL_PREFIXES.has(raw.toLowerCase().replace(/\/+$/, ''))) {
+    return raw
+  }
+  return 'https://m.me/'
+}
+
+export function getOrderNumber(p: AdminProfileRow): string {
+  let h = 0
+  const s = `${p.username}|${p.created_at || ''}`
+  for (let i = 0; i < s.length; i += 1) {
+    h = (h * 31 + s.charCodeAt(i)) >>> 0
+  }
+  return `TV-${String(p.username || '').toUpperCase()}-${String(h % 1000000).padStart(6, '0')}`
+}
+
+export function formatMoney(n: number): string {
+  return '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+export function parseValidDate(v?: string | null): Date | null {
+  if (!v) return null
+  const d = new Date(v)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+export function formatShortDate(v?: string | null): string {
+  const d = parseValidDate(v)
+  return d ? d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) : '-'
+}
+
+export function formatDateTime(v?: string | null): string {
+  const d = parseValidDate(v)
+  if (!d) return '-'
+  const day = d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return `${day} ${time}`
+}
