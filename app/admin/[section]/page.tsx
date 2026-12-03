@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { QRCodeSVG } from 'qrcode.react'
 import { supabase } from '../../../lib/supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
+import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
 import BusinessProfilesSection from '@/components/admin/BusinessProfilesSection'
 import {
   generateCardAction,
@@ -15,20 +16,26 @@ import {
   updateOrderAction,
 } from '../actions'
 import {
+  DEFAULT_ADMIN_FILTERS,
   SITE_URL,
   findCardForProfile,
   formatMoney,
   formatShortDate,
   getDisplayName,
+  getFoundersClubSet,
   getFulfillmentStatus,
   getPaymentStatus,
   getPlanAmount,
   getPlanTier,
+  hasActiveAdminFilters,
   isCardToPrint,
   isDemoProfile,
+  isFoundersClubMember,
   isInPrintQueue,
+  matchesAdminFilters,
   parseValidDate,
   type AdminCardRow,
+  type AdminFilterState,
   type AdminProfileRow,
 } from '@/lib/admin-helpers'
 
@@ -178,6 +185,7 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
   const router = useRouter()
   const { showDemos } = useAdmin()
   const [q, setQ] = useState('')
+  const [pqFilters, setPqFilters] = useState<AdminFilterState>(DEFAULT_ADMIN_FILTERS)
   const [genBusy, setGenBusy] = useState(false)
   const [qrCard, setQrCard] = useState<string | null>(null)
   const [genError, setGenError] = useState('')
@@ -196,9 +204,15 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
     [profiles, showDemos]
   )
 
+  const foundersSet = useMemo(() => getFoundersClubSet(profiles), [profiles])
+
   // Print Queue: real orders ONLY (demos never enter Print Queue, even when Show demos is ON).
-  const printQueue = useMemo(() => active(profiles).filter(isInPrintQueue), [profiles])
-  const pendingToPrintCount = useMemo(() => active(profiles).filter(isCardToPrint).length, [profiles])
+  const basePrintQueue = useMemo(() => active(profiles).filter(isInPrintQueue), [profiles])
+  const printQueue = useMemo(
+    () => basePrintQueue.filter((p) => matchesAdminFilters(p, cards, pqFilters, foundersSet)),
+    [basePrintQueue, cards, pqFilters, foundersSet]
+  )
+  const pendingToPrintCount = useMemo(() => printQueue.filter(isCardToPrint).length, [printQueue])
 
   const rows = useMemo(
     () =>
@@ -419,22 +433,33 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
 
       {/* Print Queue Section */}
       <section id="print-queue" className="mb-8 bg-[#1A1A1D]/80 backdrop-blur-xl border border-[#D4AF37]/30 rounded-2xl overflow-hidden">
-        <div className="p-5 border-b border-[#1E1E1E] flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="ac-title text-lg font-bold text-[#D4AF37]">Print Queue (Real Orders Only)</h2>
-            <p className="text-[11px] text-[#A1A1A1] mt-0.5">
-              Paid real orders with fulfillment Pending or Printing. Demo orders never enter the Print Queue.
-            </p>
+        <div className="p-5 border-b border-[#1E1E1E] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="ac-title text-lg font-bold text-[#D4AF37]">Print Queue (Real Orders Only)</h2>
+              <p className="text-[11px] text-[#A1A1A1] mt-0.5">
+                Paid real orders with fulfillment Pending or Printing. Demo orders never enter the Print Queue.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openPrintSheet}
+              disabled={printQueue.length === 0}
+              className="h-10 px-4 rounded-xl bg-[#E8C766] hover:bg-[#D4AF37] text-black font-bold text-xs transition disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <i className="fa-solid fa-print mr-2" aria-hidden="true" />
+              Print Sheet ({printQueue.length})
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={openPrintSheet}
-            disabled={printQueue.length === 0}
-            className="h-10 px-4 rounded-xl bg-[#E8C766] hover:bg-[#D4AF37] text-black font-bold text-xs transition disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <i className="fa-solid fa-print mr-2" aria-hidden="true" />
-            Print Sheet ({printQueue.length})
-          </button>
+          <AdminSearchFilterBar
+            compact
+            value={pqFilters}
+            onChange={setPqFilters}
+            onClear={() => setPqFilters(DEFAULT_ADMIN_FILTERS)}
+            shownCount={printQueue.length}
+            totalCount={basePrintQueue.length}
+            itemLabel="queued cards"
+          />
         </div>
         <div className="overflow-x-auto">
           <table className="admin-table ac-orders">
@@ -459,7 +484,22 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
               ) : printQueue.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center text-gray-500 !py-8">
-                    Print Queue is empty — no real Paid orders are currently Pending or Printing.
+                    <div className="space-y-3">
+                      <p>
+                        {basePrintQueue.length > 0 && hasActiveAdminFilters(pqFilters)
+                          ? 'No queued cards match your search.'
+                          : 'Print Queue is empty — no real Paid orders are currently Pending or Printing.'}
+                      </p>
+                      {hasActiveAdminFilters(pqFilters) && (
+                        <button
+                          type="button"
+                          onClick={() => setPqFilters(DEFAULT_ADMIN_FILTERS)}
+                          className="ac-mini ac-mini-gold"
+                        >
+                          Clear filters
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ) : (
@@ -474,7 +514,10 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
                           {linked?.card_code || 'Unassigned'}
                         </span>
                       </td>
-                      <td className="font-bold text-white">{nameOf(p)}</td>
+                      <td>
+                        <p className="font-bold text-white">{nameOf(p)}</p>
+                        {isFoundersClubMember(p, foundersSet) && <FoundersBadge />}
+                      </td>
                       <td className="text-[#A1A1A1]">/{p.username}</td>
                       <td>
                         <a

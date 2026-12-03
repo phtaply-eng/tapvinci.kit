@@ -4,22 +4,32 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
+import AdminSearchFilterBar, {
+  AdminEmptyFilterState,
+  FoundersBadge,
+} from '@/components/admin/AdminSearchFilterBar'
 import { listAllCardsAction } from '../actions'
 import {
+  DEFAULT_ADMIN_FILTERS,
   FULFILLMENT_STAGES,
   formatMoney,
   formatShortDate,
   getDisplayName,
+  getFoundersClubSet,
   getFulfillmentStatus,
   getOnboardingChecklist,
   getOrderNumber,
   getPaymentStatus,
   getPlanAmount,
+  hasActiveAdminFilters,
   isCardToPrint,
   isDemoProfile,
+  isFoundersClubMember,
   isInPrintQueue,
+  matchesAdminFilters,
   parseValidDate,
   type AdminCardRow,
+  type AdminFilterState,
   type AdminProfileRow,
   type FulfillmentStatus,
 } from '@/lib/admin-helpers'
@@ -36,6 +46,7 @@ export default function AdminOverview() {
   const [reviews, setReviews] = useState<Review[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [filters, setFilters] = useState<AdminFilterState>(DEFAULT_ADMIN_FILTERS)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -67,12 +78,21 @@ export default function AdminOverview() {
     if (authed) void load()
   }, [authed, load])
 
+  const foundersSet = useMemo(() => getFoundersClubSet(profiles), [profiles])
+
   const d = useMemo(() => {
     const active = profiles.filter((p) => p.is_active !== false)
     const demo = active.filter(isDemoProfile)
     const real = active.filter((p) => !isDemoProfile(p))
     const visible = showDemos ? active : real
-    const paidReal = real.filter((p) => getPaymentStatus(p) === 'paid')
+
+    const filteredReal = real.filter((p) =>
+      matchesAdminFilters(p, cards, filters, foundersSet)
+    )
+    const filteredVisible = visible.filter((p) =>
+      matchesAdminFilters(p, cards, filters, foundersSet)
+    )
+    const paidReal = filteredReal.filter((p) => getPaymentStatus(p) === 'paid')
 
     const now = new Date()
     const sameMonth = (v?: string | null, back = 0) => {
@@ -94,7 +114,7 @@ export default function AdminOverview() {
       }
     })
 
-    // Pipeline counts match the visible scope (real-only when Show demos is OFF)
+    // Pipeline counts match the filtered visible scope (real-only when Show demos is OFF)
     // and use the single source of truth getFulfillmentStatus().
     const byFul: Record<FulfillmentStatus, number> = {
       pending: 0,
@@ -102,25 +122,27 @@ export default function AdminOverview() {
       shipped: 0,
       completed: 0,
     }
-    visible.forEach((p) => {
+    filteredVisible.forEach((p) => {
       byFul[getFulfillmentStatus(p)] += 1
     })
 
     // Cards to Print = count of real orders where Payment is Paid and Fulfillment is Pending.
-    const toPrint = real.filter(isCardToPrint).length
-    const printQueueCount = real.filter(isInPrintQueue).length
-    const printing = real.filter(
+    const toPrint = filteredReal.filter(isCardToPrint).length
+    const printQueueCount = filteredReal.filter(isInPrintQueue).length
+    const printing = filteredReal.filter(
       (p) => getPaymentStatus(p) === 'paid' && getFulfillmentStatus(p) === 'printing'
     ).length
-    const toDeliver = real.filter(
+    const toDeliver = filteredReal.filter(
       (p) => getPaymentStatus(p) === 'paid' && getFulfillmentStatus(p) === 'shipped'
     ).length
-    const awaitingPay = real.filter((p) => getPaymentStatus(p) === 'pending').length
-    const failedPay = real.filter((p) => getPaymentStatus(p) === 'failed').length
+    const awaitingPay = filteredReal.filter((p) => getPaymentStatus(p) === 'pending').length
+    const failedPay = filteredReal.filter((p) => getPaymentStatus(p) === 'failed').length
 
-    // Incomplete profiles from visible list (real-only when demos OFF).
-    // Automatically updates as soon as missing info (QR, email, photo, etc.) is saved.
-    const incompleteProfiles = visible
+    const allIncompleteProfiles = visible
+      .map((p) => ({ profile: p, checklist: getOnboardingChecklist(p, cards) }))
+      .filter((entry) => !entry.checklist.isComplete)
+
+    const incompleteProfiles = filteredVisible
       .map((p) => ({ profile: p, checklist: getOnboardingChecklist(p, cards) }))
       .filter((entry) => !entry.checklist.isComplete)
 
@@ -130,7 +152,8 @@ export default function AdminOverview() {
       active,
       real,
       demo,
-      visible,
+      visible: filteredVisible,
+      unfilteredVisibleCount: visible.length,
       months,
       byFul,
       revenue,
@@ -143,10 +166,11 @@ export default function AdminOverview() {
       printQueueCount,
       printing,
       toDeliver,
+      allIncompleteCount: allIncompleteProfiles.length,
       incompleteProfiles,
-      recent: visible.slice(0, 5),
+      recent: filteredVisible.slice(0, 5),
     }
-  }, [profiles, cards, showDemos])
+  }, [profiles, cards, showDemos, filters, foundersSet])
 
   const reviewAvg = reviews.length
     ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10
@@ -307,11 +331,29 @@ export default function AdminOverview() {
               </Link>
             </div>
 
+            <AdminSearchFilterBar
+              compact
+              value={filters}
+              onChange={setFilters}
+              onClear={() => setFilters(DEFAULT_ADMIN_FILTERS)}
+              shownCount={d.incompleteProfiles.length}
+              totalCount={d.allIncompleteCount}
+              itemLabel="incomplete profiles"
+            />
+
             {!hasAttention ? (
-              <p className="rounded-xl border border-dashed border-[#2A2A2A] p-6 text-center text-sm text-[#A1A1A1]">
-                <i className="fa-solid fa-circle-check text-[#00D632] mr-2" aria-hidden="true" />
-                All caught up — no pending actions or incomplete profiles.
-              </p>
+              hasActiveAdminFilters(filters) ? (
+                <AdminEmptyFilterState
+                  message="No items match your search."
+                  hasActiveFilters={true}
+                  onClear={() => setFilters(DEFAULT_ADMIN_FILTERS)}
+                />
+              ) : (
+                <p className="rounded-xl border border-dashed border-[#2A2A2A] p-6 text-center text-sm text-[#A1A1A1]">
+                  <i className="fa-solid fa-circle-check text-[#00D632] mr-2" aria-hidden="true" />
+                  All caught up — no pending actions or incomplete profiles.
+                </p>
+              )
             ) : (
               <div className="space-y-4">
                 {orderAlerts.length > 0 && (
@@ -362,6 +404,7 @@ export default function AdminOverview() {
                                   {getDisplayName(profile)}
                                 </span>
                                 <span className="text-[11px] text-[#A1A1A1]">/{profile.username}</span>
+                                {isFoundersClubMember(profile, foundersSet) && <FoundersBadge />}
                                 {isDemoProfile(profile) && (
                                   <span
                                     className="demo-badge text-[9px] font-bold px-1.5 py-0.5 rounded-full"

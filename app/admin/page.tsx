@@ -7,20 +7,27 @@ import { supabase } from '../../lib/supabase'
 import { SOCIALS_CONFIG } from '@/lib/profile-config'
 import { Field, VisibilityToggle, inputCls } from '@/components/dashboard/FormControls'
 import { useAdmin } from '@/components/admin/AdminContext'
+import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
 import {
+  DEFAULT_ADMIN_FILTERS,
   FULFILLMENT_STAGES,
   PLAN_META as SHARED_PLAN_META,
   formatDateTime as sharedFormatDateTime,
   formatMoney,
+  getFoundersClubSet,
   getFulfillmentStatus,
   getOrderNumber,
   getOnboardingChecklist,
   getPaymentStatus,
   getPlanInfo,
   getRawFulfillmentStatus,
+  hasActiveAdminFilters,
   isCardToPrint,
   isDemoProfile,
+  isFoundersClubMember,
+  matchesAdminFilters,
   type AdminCardRow,
+  type AdminFilterState,
 } from '@/lib/admin-helpers'
 import {
   createDemoAccountAction,
@@ -350,11 +357,10 @@ export default function AdminPage() {
   const [resettingModalViews, setResettingModalViews] = useState(false)
 
   const [view, setView] = useState<'orders' | 'profiles'>('orders')
-  const [oDraft, setODraft] = useState('')
-  const [oQuery, setOQuery] = useState('')
-  const [payFilter, setPayFilter] = useState<'all' | 'paid' | 'pending' | 'failed' | 'completed' | 'deleted'>('all')
+  const [orderFilters, setOrderFilters] = useState<AdminFilterState>(DEFAULT_ADMIN_FILTERS)
+  const [showDeleted, setShowDeleted] = useState(false)
+  const [vipFulOnly, setVipFulOnly] = useState(false)
   const [demoFilter, setDemoFilter] = useState<DemoFilter>('all')
-  const [fulFilter, setFulFilter] = useState<'all' | FulStatus>('all')
   const [oSort, setOSort] = useState<'date' | 'amount'>('date')
   const [oAsc, setOAsc] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -371,11 +377,19 @@ export default function AdminPage() {
     const params = new URLSearchParams(window.location.search)
     const payParam = params.get('pay')
     const fulParam = params.get('ful')
-    if (payParam === 'paid' || payParam === 'pending' || payParam === 'failed' || payParam === 'completed' || payParam === 'deleted') {
-      setPayFilter(payParam)
+    if (payParam === 'deleted') {
+      setShowDeleted(true)
+    } else if (payParam === 'paid' || payParam === 'pending') {
+      setOrderFilters((prev) => ({ ...prev, payment: payParam }))
+    } else if (payParam === 'failed' || payParam === 'unpaid') {
+      setOrderFilters((prev) => ({ ...prev, payment: 'unpaid' }))
+    } else if (payParam === 'completed') {
+      setOrderFilters((prev) => ({ ...prev, fulfillment: 'completed' }))
     }
-    if (fulParam && (FUL_OPTIONS as readonly string[]).includes(fulParam)) {
-      setFulFilter(fulParam as FulStatus)
+    if (fulParam === 'vip') {
+      setVipFulOnly(true)
+    } else if (fulParam && (FULFILLMENT_STAGES as readonly string[]).includes(fulParam)) {
+      setOrderFilters((prev) => ({ ...prev, fulfillment: fulParam as AdminFilterState['fulfillment'] }))
     }
   }, [])
 
@@ -941,62 +955,32 @@ export default function AdminPage() {
   }, [editingProfile, deleteConfirm])
 
   const activeProfiles = useMemo(() => profiles.filter((p) => p.is_active !== false), [profiles])
+  const foundersSet = useMemo(() => getFoundersClubSet(profiles), [profiles])
 
   const realClients = useMemo(() => activeProfiles.filter((p) => !isDemo(p)), [activeProfiles])
   const demoCount = useMemo(() => activeProfiles.filter(isDemo).length, [activeProfiles])
   const effectiveDemoFilter: DemoFilter = showDemos ? demoFilter : 'real'
 
-  const orderStats = useMemo(() => {
-    const paid = realClients.filter((p) => payOf(p) === 'paid')
-    const scope =
-      effectiveDemoFilter === 'real'
-        ? realClients
-        : effectiveDemoFilter === 'demo'
-          ? activeProfiles.filter(isDemo)
-          : activeProfiles
-    const byFul: Record<FulStatus, number> = { pending: 0, printing: 0, shipped: 0, completed: 0, vip: 0 }
-    scope.forEach((p) => {
-      byFul[pipelineFulOf(p)] += 1
-    })
-    const deletedCount = showDemos
-      ? profiles.length - activeProfiles.length
-      : profiles.filter((p) => p.is_active === false && !isDemo(p)).length
-    return {
-      revenue: paid.reduce((sum, p) => sum + amountOf(p), 0),
-      completed: paid.length,
-      toPrint: realClients.filter(isCardToPrint).length,
-      sessions: realClients.length,
-      pendingPay: realClients.filter((p) => payOf(p) === 'pending').length,
-      deleted: deletedCount,
-      scopeCount: scope.length,
-      byFul,
-    }
-  }, [profiles, activeProfiles, realClients, effectiveDemoFilter, showDemos])
-
-  const orders = useMemo(() => {
-    const q = oQuery.trim().toLowerCase()
-    const list = profiles.filter((p) => {
+  const baseOrders = useMemo(() => {
+    return profiles.filter((p) => {
       const inactive = p.is_active === false
       const isPendingReceipt = p.payment_status === 'pending' && !!p.receipt_url
-
-      if (payFilter === 'deleted') {
+      if (showDeleted) {
         if (!inactive || isPendingReceipt) return false
       } else {
         if (inactive && !isPendingReceipt) return false
       }
-
       if (!showDemos && isDemo(p)) return false
       if (effectiveDemoFilter === 'real' && isDemo(p)) return false
       if (effectiveDemoFilter === 'demo' && !isDemo(p)) return false
-      if (payFilter === 'paid' && payOf(p) !== 'paid') return false
-      if (payFilter === 'pending' && payOf(p) !== 'pending') return false
-      if (payFilter === 'failed' && payOf(p) !== 'failed') return false
-      if (payFilter === 'completed' && pipelineFulOf(p) !== 'completed') return false
-      if (fulFilter !== 'all' && fulOf(p) !== fulFilter) return false
-      if (!q) return true
-      return [orderNo(p), p.username, displayName(p), p.email, p.phone, p.courier, p.tracking_number, `${SITE_URL}/${p.username}`].some((v) =>
-        (v || '').toString().toLowerCase().includes(q)
-      )
+      return true
+    })
+  }, [profiles, showDeleted, showDemos, effectiveDemoFilter])
+
+  const orders = useMemo(() => {
+    const list = baseOrders.filter((p) => {
+      if (vipFulOnly && fulOf(p) !== 'vip') return false
+      return matchesAdminFilters(p, cards, orderFilters, foundersSet)
     })
     const dir = oAsc ? 1 : -1
     return list.sort((a, b) =>
@@ -1004,7 +988,39 @@ export default function AdminPage() {
         ? (amountOf(a) - amountOf(b)) * dir
         : ((parseDate(a.created_at)?.getTime() || 0) - (parseDate(b.created_at)?.getTime() || 0)) * dir
     )
-  }, [profiles, oQuery, payFilter, effectiveDemoFilter, showDemos, fulFilter, oSort, oAsc])
+  }, [baseOrders, vipFulOnly, cards, orderFilters, foundersSet, oSort, oAsc])
+
+  // Stats & pipeline counts stay consistent with the filtered orders list
+  // while always excluding demo accounts (`tapvinci`, `shuashushu`, etc.) from real revenue.
+  const orderStats = useMemo(() => {
+    const filteredReal = orders.filter((p) => !isDemo(p))
+    const paidReal = filteredReal.filter((p) => payOf(p) === 'paid')
+    const byFul: Record<FulStatus, number> = { pending: 0, printing: 0, shipped: 0, completed: 0, vip: 0 }
+    orders.forEach((p) => {
+      byFul[pipelineFulOf(p)] += 1
+      if (fulOf(p) === 'vip') byFul.vip += 1
+    })
+    const deletedCount = showDemos
+      ? profiles.length - activeProfiles.length
+      : profiles.filter((p) => p.is_active === false && !isDemo(p)).length
+    return {
+      revenue: paidReal.reduce((sum, p) => sum + amountOf(p), 0),
+      completed: paidReal.length,
+      toPrint: filteredReal.filter(isCardToPrint).length,
+      sessions: filteredReal.length,
+      pendingPay: filteredReal.filter((p) => payOf(p) === 'pending').length,
+      deleted: deletedCount,
+      scopeCount: orders.length,
+      byFul,
+    }
+  }, [orders, profiles, activeProfiles, showDemos])
+
+  const clearOrderFilters = () => {
+    setOrderFilters(DEFAULT_ADMIN_FILTERS)
+    setVipFulOnly(false)
+    setShowDeleted(false)
+    if (showDemos) setDemoFilter('all')
+  }
 
   const selectedList = useMemo(() => orders.filter((p) => selected.has(p.username)), [orders, selected])
   const allVisibleSelected = orders.length > 0 && selectedList.length === orders.length
@@ -1290,56 +1306,76 @@ export default function AdminPage() {
             ))}
           </div>
 
-          <form onSubmit={(e) => { e.preventDefault(); setOQuery(oDraft) }} className="flex flex-wrap gap-2 mb-3">
-            <input
-              value={oDraft}
-              onChange={(e) => { setODraft(e.target.value); setOQuery(e.target.value) }}
-              placeholder="Search Order #, Customer Name, Email, or Custom URL..."
-              aria-label="Search orders"
-              className="flex-1 min-w-[240px] h-11 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 focus:border-[#D4AF37] outline-none rounded-xl px-4 text-sm"
-            />
-            <button type="submit" className="h-11 px-5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C766] text-black font-bold text-sm transition">Search</button>
-            <select value={payFilter} onChange={(e) => setPayFilter(e.target.value as typeof payFilter)} aria-label="Filter orders" className="ac-select h-11 px-3 rounded-xl">
-              <option value="all">All</option>
-              <option value="paid">Paid</option>
-              <option value="pending">Pending</option>
-              <option value="failed">Failed</option>
-              <option value="completed">Completed</option>
-              <option value="deleted">Deleted History ({orderStats.deleted})</option>
-            </select>
-            {showDemos && (
-              <select value={demoFilter} onChange={(e) => setDemoFilter(e.target.value as DemoFilter)} aria-label="Filter real or demo accounts" className="ac-select h-11 px-3 rounded-xl">
-                <option value="all">All accounts</option>
-                <option value="real">Real Clients</option>
-                <option value="demo">VIP / Demo ({demoCount})</option>
-              </select>
-            )}
-            <div className="relative">
-              <button type="button" onClick={() => setGenOpen((v) => !v)} aria-expanded={genOpen} className="h-11 px-5 rounded-xl bg-[#FFC21C] text-black font-bold text-sm shadow-[0_8px_28px_rgba(255,194,28,0.35)] hover:brightness-105 transition">
-                <i className="fa-solid fa-plus mr-2" aria-hidden="true" />Generate Order <i className="fa-solid fa-chevron-down ml-2 text-[10px]" aria-hidden="true" />
-              </button>
-              {genOpen && (
-                <div className="absolute right-0 top-12 z-20 w-60 rounded-xl border border-[#2A2A2A] bg-[#121214] p-1.5 shadow-2xl">
-                  <Link href="/dashboard" onClick={() => setGenOpen(false)} className="block rounded-lg px-3 py-2.5 text-sm hover:bg-[#1E1E20]">Single order<span className="block text-[10px] text-[#A1A1A1]">Create one client profile</span></Link>
-                  <div className="rounded-lg px-3 py-2.5 text-sm text-[#6B7280] cursor-not-allowed" aria-disabled="true">Bulk orders <em className="not-italic text-[9px] ml-1 text-[#D4AF37]">SOON</em></div>
-                </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex flex-wrap gap-2">
+              {showDemos && (
+                <select value={demoFilter} onChange={(e) => setDemoFilter(e.target.value as DemoFilter)} aria-label="Filter real or demo accounts" className="ac-select h-10 px-3 rounded-xl text-xs">
+                  <option value="all">All accounts</option>
+                  <option value="real">Real Clients</option>
+                  <option value="demo">VIP / Demo ({demoCount})</option>
+                </select>
               )}
+              <button
+                type="button"
+                onClick={() => setShowDeleted((v) => !v)}
+                className={`ac-chip !h-10 !px-3.5 ${showDeleted ? 'on' : ''}`}
+              >
+                Deleted History <b>{orderStats.deleted}</b>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={openDemoModal}
-              className="h-11 px-5 rounded-xl border border-[#D4AF37]/60 text-[#D4AF37] font-bold text-sm hover:bg-[#D4AF37]/10 transition"
-            >
-              <i className="fa-solid fa-user-plus mr-2" aria-hidden="true" />Generate Demo/VIP
-            </button>
-          </form>
+            <div className="flex flex-wrap gap-2">
+              <div className="relative">
+                <button type="button" onClick={() => setGenOpen((v) => !v)} aria-expanded={genOpen} className="h-10 px-4 rounded-xl bg-[#FFC21C] text-black font-bold text-xs shadow-[0_8px_28px_rgba(255,194,28,0.35)] hover:brightness-105 transition">
+                  <i className="fa-solid fa-plus mr-2" aria-hidden="true" />Generate Order <i className="fa-solid fa-chevron-down ml-2 text-[10px]" aria-hidden="true" />
+                </button>
+                {genOpen && (
+                  <div className="absolute right-0 top-11 z-20 w-60 rounded-xl border border-[#2A2A2A] bg-[#121214] p-1.5 shadow-2xl">
+                    <Link href="/dashboard" onClick={() => setGenOpen(false)} className="block rounded-lg px-3 py-2.5 text-sm hover:bg-[#1E1E20]">Single order<span className="block text-[10px] text-[#A1A1A1]">Create one client profile</span></Link>
+                    <div className="rounded-lg px-3 py-2.5 text-sm text-[#6B7280] cursor-not-allowed" aria-disabled="true">Bulk orders <em className="not-italic text-[9px] ml-1 text-[#D4AF37]">SOON</em></div>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={openDemoModal}
+                className="h-10 px-4 rounded-xl border border-[#D4AF37]/60 text-[#D4AF37] font-bold text-xs hover:bg-[#D4AF37]/10 transition"
+              >
+                <i className="fa-solid fa-user-plus mr-2" aria-hidden="true" />Generate Demo/VIP
+              </button>
+            </div>
+          </div>
+
+          <AdminSearchFilterBar
+            value={orderFilters}
+            onChange={(next) => { setOrderFilters(next); setVipFulOnly(false) }}
+            onClear={clearOrderFilters}
+            shownCount={orders.length}
+            totalCount={baseOrders.length}
+            itemLabel="orders"
+          />
 
           <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Fulfillment filter">
-            {(['all', ...(showDemos ? FUL_OPTIONS : FULFILLMENT_STAGES)] as const).map((f) => (
-              <button key={f} onClick={() => setFulFilter(f)} className={`ac-chip ${fulFilter === f ? 'on' : ''}`}>
-                {f === 'all' ? 'All stages' : f.toUpperCase()}<b>{f === 'all' ? orderStats.scopeCount : orderStats.byFul[f]}</b>
-              </button>
-            ))}
+            {(['all', ...(showDemos ? FUL_OPTIONS : FULFILLMENT_STAGES)] as const).map((f) => {
+              const isOn = f === 'vip' ? vipFulOnly : !vipFulOnly && orderFilters.fulfillment === f
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => {
+                    if (f === 'vip') {
+                      setVipFulOnly(true)
+                      setOrderFilters((prev) => ({ ...prev, fulfillment: 'all' }))
+                    } else {
+                      setVipFulOnly(false)
+                      setOrderFilters((prev) => ({ ...prev, fulfillment: f }))
+                    }
+                  }}
+                  className={`ac-chip ${isOn ? 'on' : ''}`}
+                >
+                  {f === 'all' ? 'All stages' : f.toUpperCase()}<b>{f === 'all' ? orderStats.scopeCount : orderStats.byFul[f]}</b>
+                </button>
+              )
+            })}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 mb-4 text-[12px]">
@@ -1350,12 +1386,11 @@ export default function AdminPage() {
             <button onClick={() => setSelected(new Set(orders.map((p) => p.username)))} className="ac-mini">Select All</button>
             <button onClick={() => setSelected(new Set())} className="ac-mini">Deselect</button>
             <span className="text-[#A1A1A1]">({selectedList.length} selected)</span>
-            {payFilter === 'deleted' ? (
+            {showDeleted ? (
               <button onClick={() => setSelectedActive(true)} disabled={!selectedList.length || busyAction} className="ac-mini ac-mini-gold disabled:opacity-40">Restore Selected</button>
             ) : (
               <button onClick={() => setSelectedActive(false)} disabled={!selectedList.length || busyAction} className="ac-mini ac-mini-red disabled:opacity-40">Move Selected to Deleted History</button>
             )}
-            <span className="ml-auto text-[11px] text-[#6B7280]">Showing {orders.length} of {profiles.length}</span>
           </div>
 
           {loadError && (
@@ -1380,9 +1415,26 @@ export default function AdminPage() {
                   {loading ? (
                     <tr><td colSpan={7} className="text-center text-gray-500 !py-8">Loading...</td></tr>
                   ) : orders.length === 0 ? (
-                    <tr><td colSpan={7} className="text-center text-gray-500 !py-8">{effectiveDemoFilter === 'real' && payFilter !== 'deleted' && !oQuery.trim() && fulFilter === 'all'
-                      ? 'No real orders yet. Demo accounts (tapvinci, shuashushu) are hidden.'
-                      : profiles.length ? 'No orders match this search / filter.' : 'No orders yet.'}</td></tr>
+                    <tr>
+                      <td colSpan={7} className="text-center text-gray-500 !py-8">
+                        <div className="space-y-3">
+                          <p>
+                            {hasActiveAdminFilters(orderFilters) || vipFulOnly
+                              ? 'No orders match your search.'
+                              : effectiveDemoFilter === 'real' && !showDeleted
+                                ? 'No real orders yet. Demo accounts (tapvinci, shuashushu) are hidden.'
+                                : profiles.length
+                                  ? 'No orders match this filter.'
+                                  : 'No orders yet.'}
+                          </p>
+                          {(hasActiveAdminFilters(orderFilters) || vipFulOnly || showDeleted) && (
+                            <button type="button" onClick={clearOrderFilters} className="ac-mini ac-mini-gold">
+                              Clear filters
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
                   ) : (
                     orders.map((p) => {
                       const pay = payOf(p)
@@ -1433,6 +1485,7 @@ export default function AdminPage() {
                               <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[9px] font-bold ${plan.tier === 'card' ? 'border-[#D4AF37]/35 bg-[#D4AF37]/15 text-[#E8C766]' : 'border-white/10 bg-white/5 text-[#A1A1A1]'}`}>
                                 {plan.label} · ₱{plan.amount}
                               </span>
+                              {isFoundersClubMember(p, foundersSet) && <FoundersBadge />}
                             </div>
                             <select value={plan.tier} onChange={(e) => setPackage(p, e.target.value as PackageId)} aria-label="Package" className="ac-select ac-select-sm mt-1">
                               {(Object.keys(PACKAGES) as PackageId[]).map((k) => <option key={k} value={k}>{PACKAGES[k].label}</option>)}

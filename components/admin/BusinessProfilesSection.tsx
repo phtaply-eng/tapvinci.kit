@@ -5,19 +5,26 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
+import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
 import { updateOrderAction } from '@/app/admin/actions'
 import {
+  DEFAULT_ADMIN_FILTERS,
   SITE_URL,
   buildReminderMessage,
   formatShortDate,
   getDisplayName,
+  getFoundersClubSet,
   getFulfillmentStatus,
   getMessengerUrl,
   getOnboardingChecklist,
   getPaymentStatus,
   getPlanInfo,
+  hasActiveAdminFilters,
   isDemoProfile,
+  isFoundersClubMember,
+  matchesAdminFilters,
   type AdminCardRow,
+  type AdminFilterState,
   type AdminProfileRow,
 } from '@/lib/admin-helpers'
 
@@ -84,7 +91,7 @@ export default function BusinessProfilesSection({
   const searchParams = useSearchParams()
   const requestedUsername = (searchParams?.get('profile') || '').trim().toLowerCase()
 
-  const [query, setQuery] = useState('')
+  const [profileFilters, setProfileFilters] = useState<AdminFilterState>(DEFAULT_ADMIN_FILTERS)
   const [filter, setFilter] = useState<'all' | 'incomplete' | 'complete'>('all')
   const [selectedUsername, setSelectedUsername] = useState<string | null>(null)
   const [reminderUsername, setReminderUsername] = useState<string | null>(null)
@@ -102,7 +109,9 @@ export default function BusinessProfilesSection({
       .filter((p) => (showDemos ? true : !isDemoProfile(p)))
   }, [profiles, showDemos])
 
-  const enriched = useMemo(() => {
+  const foundersSet = useMemo(() => getFoundersClubSet(profiles), [profiles])
+
+  const baseEnriched = useMemo(() => {
     return scopedProfiles.map((profile) => ({
       profile,
       checklist: getOnboardingChecklist(profile, cards),
@@ -111,6 +120,13 @@ export default function BusinessProfilesSection({
       ful: getFulfillmentStatus(profile),
     }))
   }, [scopedProfiles, cards])
+
+  // Matches search + dropdown filters first so stats & tabs stay consistent with the active filters.
+  const enriched = useMemo(() => {
+    return baseEnriched.filter(({ profile }) =>
+      matchesAdminFilters(profile, cards, profileFilters, foundersSet)
+    )
+  }, [baseEnriched, cards, profileFilters, foundersSet])
 
   // Open the requested ?profile=username directly (e.g. clicked from Needs Your Attention).
   useEffect(() => {
@@ -153,20 +169,17 @@ export default function BusinessProfilesSection({
   }, [enriched])
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return enriched.filter(({ profile, checklist }) => {
+    return enriched.filter(({ checklist }) => {
       if (filter === 'incomplete' && checklist.isComplete) return false
       if (filter === 'complete' && !checklist.isComplete) return false
-      if (!q) return true
-      return [
-        profile.username,
-        getDisplayName(profile),
-        profile.email,
-        profile.phone,
-        checklist.linkedCard?.card_code,
-      ].some((v) => String(v || '').toLowerCase().includes(q))
+      return true
     })
-  }, [enriched, filter, query])
+  }, [enriched, filter])
+
+  const clearAllProfileFilters = () => {
+    setProfileFilters(DEFAULT_ADMIN_FILTERS)
+    setFilter('all')
+  }
 
   function openDetail(profile: AdminProfileRow) {
     setSelectedUsername(profile.username)
@@ -317,14 +330,7 @@ export default function BusinessProfilesSection({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 mb-4">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search client name, /username, email, or card code..."
-          aria-label="Search business profiles"
-          className="flex-1 min-w-[240px] h-11 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 focus:border-[#D4AF37] outline-none rounded-xl px-4 text-sm"
-        />
+      <div className="flex flex-wrap items-center gap-2 mb-3">
         {(
           [
             { id: 'all', label: `All (${enriched.length})` },
@@ -336,15 +342,24 @@ export default function BusinessProfilesSection({
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`ac-chip !h-11 !px-4 ${filter === tab.id ? 'on' : ''}`}
+            className={`ac-chip !h-10 !px-4 ${filter === tab.id ? 'on' : ''}`}
           >
             {tab.label}
           </button>
         ))}
-        <button type="button" onClick={reload} className="ac-pill !h-11">
+        <button type="button" onClick={reload} className="ac-pill !h-10 ml-auto">
           {loading ? 'Refreshing...' : 'Refresh'}
         </button>
       </div>
+
+      <AdminSearchFilterBar
+        value={profileFilters}
+        onChange={setProfileFilters}
+        onClear={clearAllProfileFilters}
+        shownCount={filtered.length}
+        totalCount={baseEnriched.length}
+        itemLabel="profiles"
+      />
 
       <div className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
@@ -369,9 +384,18 @@ export default function BusinessProfilesSection({
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="text-center text-gray-500 !py-8">
-                    {scopedProfiles.length === 0
-                      ? 'No real client profiles yet (demos hidden while Show demos is OFF).'
-                      : 'No profiles match this filter.'}
+                    <div className="space-y-3">
+                      <p>
+                        {scopedProfiles.length === 0
+                          ? 'No real client profiles yet (demos hidden while Show demos is OFF).'
+                          : 'No profiles match your search.'}
+                      </p>
+                      {(hasActiveAdminFilters(profileFilters) || filter !== 'all') && (
+                        <button type="button" onClick={clearAllProfileFilters} className="ac-mini ac-mini-gold">
+                          Clear filters
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ) : (
@@ -467,8 +491,9 @@ export default function BusinessProfilesSection({
                       <p className="text-[11px] font-semibold text-white">
                         {checklist.linkedCard?.card_code || 'No card linked'}
                       </p>
-                      <p className="text-[10px] text-[#A1A1A1] uppercase mt-0.5">
-                        {plan.label} · {ful}
+                      <p className="text-[10px] text-[#A1A1A1] uppercase mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <span>{plan.label} · {ful}</span>
+                        {isFoundersClubMember(profile, foundersSet) && <FoundersBadge />}
                       </p>
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>

@@ -148,8 +148,117 @@ export function getPlanInfo(p: AdminProfileRow) {
 
 export function getPaymentStatus(p: AdminProfileRow): PaymentStatus {
   const raw = String(p.payment_status || '').trim().toLowerCase()
-  if (raw === 'pending' || raw === 'failed') return raw
+  if (raw === 'pending') return 'pending'
+  if (raw === 'failed' || raw === 'unpaid') return 'failed'
   return 'paid'
+}
+
+export type PlanFilter = 'all' | 'digital' | 'card' | 'founders'
+export type PaymentFilter = 'all' | 'paid' | 'pending' | 'unpaid'
+export type FulfillmentFilter = 'all' | FulfillmentStatus
+
+export type AdminFilterState = {
+  query: string
+  plan: PlanFilter
+  payment: PaymentFilter
+  fulfillment: FulfillmentFilter
+}
+
+export const DEFAULT_ADMIN_FILTERS: AdminFilterState = {
+  query: '',
+  plan: 'all',
+  payment: 'all',
+  fulfillment: 'all',
+}
+
+export function hasActiveAdminFilters(filters: AdminFilterState): boolean {
+  return (
+    filters.query.trim() !== '' ||
+    filters.plan !== 'all' ||
+    filters.payment !== 'all' ||
+    filters.fulfillment !== 'all'
+  )
+}
+
+export const FOUNDERS_CLUB_LIMIT = 200
+
+/**
+ * Founders Club = first 200 real paid customers (both Digital Only and Card + Digital),
+ * ordered by created_at oldest first. Demo profiles (`tapvinci`, `shuashushu`, etc.)
+ * are excluded from the count.
+ */
+export function getFoundersClubSet(profiles: AdminProfileRow[]): Set<string> {
+  const realPaid = profiles
+    .filter(
+      (p) =>
+        p.is_active !== false &&
+        !isDemoProfile(p) &&
+        getPaymentStatus(p) === 'paid'
+    )
+    .sort((a, b) => {
+      const ta = parseValidDate(a.created_at)?.getTime() ?? Number.MAX_SAFE_INTEGER
+      const tb = parseValidDate(b.created_at)?.getTime() ?? Number.MAX_SAFE_INTEGER
+      if (ta !== tb) return ta - tb
+      return String(a.username || '').toLowerCase().localeCompare(String(b.username || '').toLowerCase())
+    })
+    .slice(0, FOUNDERS_CLUB_LIMIT)
+
+  return new Set(
+    realPaid.map((p) => String(p.username || '').trim().toLowerCase()).filter(Boolean)
+  )
+}
+
+export function isFoundersClubMember(
+  p: AdminProfileRow,
+  foundersSet: Set<string>
+): boolean {
+  if (isDemoProfile(p)) return false
+  const username = String(p.username || '').trim().toLowerCase()
+  return username !== '' && foundersSet.has(username)
+}
+
+export function matchesAdminSearch(
+  profile: AdminProfileRow,
+  cards: AdminCardRow[],
+  query: string
+): boolean {
+  const q = query.trim().toLowerCase()
+  if (!q) return true
+  const linkedCard = findCardForProfile(profile, cards)
+  return [
+    getDisplayName(profile),
+    profile.name,
+    profile.business,
+    profile.username,
+    profile.email,
+    linkedCard?.card_code,
+  ].some((val) => String(val || '').toLowerCase().includes(q))
+}
+
+export function matchesAdminFilters(
+  profile: AdminProfileRow,
+  cards: AdminCardRow[],
+  filters: AdminFilterState,
+  foundersSet: Set<string>
+): boolean {
+  if (!matchesAdminSearch(profile, cards, filters.query)) return false
+
+  if (filters.plan === 'digital' && getPlanTier(profile) !== 'digital') return false
+  if (filters.plan === 'card' && getPlanTier(profile) !== 'card') return false
+  if (filters.plan === 'founders' && !isFoundersClubMember(profile, foundersSet)) return false
+
+  if (filters.payment === 'paid' && getPaymentStatus(profile) !== 'paid') return false
+  if (filters.payment === 'pending' && getPaymentStatus(profile) !== 'pending') return false
+  if (filters.payment === 'unpaid') {
+    const raw = String(profile.payment_status || '').trim().toLowerCase()
+    if (raw !== 'unpaid' && getPaymentStatus(profile) !== 'failed') return false
+  }
+
+  if (filters.fulfillment !== 'all' && getFulfillmentStatus(profile) !== filters.fulfillment) {
+    return false
+  }
+
+  return true
 }
 
 /**
