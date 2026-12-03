@@ -35,7 +35,6 @@ export default function HamburgerMenu() {
   const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
   const [authStatus, setAuthStatus] = useState<'loading' | 'signed_out' | 'signed_in'>('loading')
-  const [isAdmin, setIsAdmin] = useState(false)
   const [myUsername, setMyUsername] = useState<string | null>(null)
   const [signingOut, setSigningOut] = useState(false)
 
@@ -57,18 +56,15 @@ export default function HamburgerMenu() {
 
       if (!user) {
         setAuthStatus('signed_out')
-        setIsAdmin(false)
         setMyUsername(null)
         return
       }
 
       const resolved = await resolveAdminProfile(supabase, user)
       setAuthStatus('signed_in')
-      setIsAdmin(resolved.isAdmin)
       setMyUsername(resolved.username)
     } catch {
       setAuthStatus('signed_out')
-      setIsAdmin(false)
       setMyUsername(null)
     }
   }, [])
@@ -105,7 +101,6 @@ export default function HamburgerMenu() {
         await fetch('/api/admin/login', { method: 'DELETE' })
       } catch {}
       setAuthStatus('signed_out')
-      setIsAdmin(false)
       setMyUsername(null)
       setIsOpen(false)
       router.refresh()
@@ -288,9 +283,7 @@ export default function HamburgerMenu() {
             </p>
 
             {/* · Admin - ABSOLUTE LAST ELEMENT - OWNER-ONLY LOWKEY - NO ICON, NO BUTTON */}
-            {authStatus === 'signed_in' && isAdmin && (
-              <Link href="/admin" className="admin-lowkey menu-fade" onClick={close} style={{ ['--i' as any]: 7 } as any}>-ADMIN</Link>
-            )}
+            <Link href="/admin/overview" className="admin-lowkey menu-fade" onClick={close} style={{ ['--i' as any]: 7 } as any}>-ADMIN</Link>
           </div>
         </div>
       </aside>

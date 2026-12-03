@@ -38,11 +38,15 @@ export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname
 
   // 3. Only admin users can access /admin and /admin/* routes.
+  //    Logged-out visitors are sent to /login first, then to /admin/overview if admin.
+  //    Signed-in non-admins are redirected to /.
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     if (error || !data.user) {
+      const target = pathname === '/admin' ? '/admin/overview' : pathname
       const redirectUrl = request.nextUrl.clone()
-      redirectUrl.pathname = '/'
+      redirectUrl.pathname = '/login'
       redirectUrl.search = ''
+      redirectUrl.searchParams.set('next', target)
       return NextResponse.redirect(redirectUrl)
     }
 

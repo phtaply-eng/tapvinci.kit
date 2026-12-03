@@ -27,10 +27,16 @@ type AdminContextValue = {
 
 const AdminContext = createContext<AdminContextValue | null>(null)
 
-export function AdminProvider({ children }: { children: ReactNode }) {
+export function AdminProvider({
+  children,
+  initialAuthed = false,
+}: {
+  children: ReactNode
+  initialAuthed?: boolean
+}) {
   const router = useRouter()
-  const [authed, setAuthed] = useState(false)
-  const [authChecked, setAuthChecked] = useState(false)
+  const [authed, setAuthed] = useState(initialAuthed)
+  const [authChecked, setAuthChecked] = useState(initialAuthed)
   const [showDemos, setShowDemosState] = useState(false)
 
   useEffect(() => {
@@ -59,6 +65,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
   const markAuthed = useCallback(() => {
     setAuthed(true)
+    setAuthChecked(true)
     try {
       sessionStorage.setItem(ADMIN_AUTH_KEY, '1')
     } catch {}
@@ -66,15 +73,19 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (initialAuthed) {
+      setAuthed(true)
+      setAuthChecked(true)
+      try {
+        sessionStorage.setItem(ADMIN_AUTH_KEY, '1')
+      } catch {}
+      return
+    }
+
     let active = true
     const supabase = createClient()
 
     const checkSession = async () => {
-      let hasStorageAuth = false
-      try {
-        hasStorageAuth = sessionStorage.getItem(ADMIN_AUTH_KEY) === '1'
-      } catch {}
-
       let isSupabaseAdmin = false
       try {
         const {
@@ -90,21 +101,18 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
       if (isSupabaseAdmin) {
         setAuthed(true)
+        setAuthChecked(true)
         try {
           sessionStorage.setItem(ADMIN_AUTH_KEY, '1')
         } catch {}
-      } else if (hasStorageAuth) {
-        // Not a Supabase admin account: clear stale storage & redirect home.
+      } else {
         setAuthed(false)
+        setAuthChecked(true)
         try {
           sessionStorage.removeItem(ADMIN_AUTH_KEY)
         } catch {}
         router.replace('/')
-      } else {
-        setAuthed(false)
-        router.replace('/')
       }
-      setAuthChecked(true)
     }
 
     void checkSession()
@@ -119,7 +127,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       active = false
       window.removeEventListener('tv-admin-auth', onAuthEvent)
     }
-  }, [router])
+  }, [initialAuthed, router])
 
   const logout = useCallback(async () => {
     setAuthed(false)
@@ -130,8 +138,12 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     try {
       await fetch('/api/admin/login', { method: 'DELETE' })
     } catch {}
-    router.replace('/')
-  }, [router])
+    try {
+      const supabase = createClient()
+      await supabase.auth.signOut()
+    } catch {}
+    window.location.assign('/')
+  }, [])
 
   return (
     <AdminContext.Provider
