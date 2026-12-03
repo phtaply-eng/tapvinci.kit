@@ -8,9 +8,6 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase-browser'
-import { resolveAdminProfile } from '@/lib/admin-auth'
 
 export const ADMIN_AUTH_KEY = 'tapvinci_admin_ok'
 const SHOW_DEMOS_KEY = 'tapvinci_admin_show_demos'
@@ -34,9 +31,8 @@ export function AdminProvider({
   children: ReactNode
   initialAuthed?: boolean
 }) {
-  const router = useRouter()
   const [authed, setAuthed] = useState(initialAuthed)
-  const [authChecked, setAuthChecked] = useState(initialAuthed)
+  const [authChecked] = useState(true)
   const [showDemos, setShowDemosState] = useState(false)
 
   useEffect(() => {
@@ -45,6 +41,14 @@ export function AdminProvider({
       if (saved === '1') setShowDemosState(true)
     } catch {}
   }, [])
+
+  useEffect(() => {
+    setAuthed(initialAuthed)
+    try {
+      if (initialAuthed) sessionStorage.setItem(ADMIN_AUTH_KEY, '1')
+      else sessionStorage.removeItem(ADMIN_AUTH_KEY)
+    } catch {}
+  }, [initialAuthed])
 
   const setShowDemos = useCallback((value: boolean) => {
     setShowDemosState(value)
@@ -65,7 +69,6 @@ export function AdminProvider({
 
   const markAuthed = useCallback(() => {
     setAuthed(true)
-    setAuthChecked(true)
     try {
       sessionStorage.setItem(ADMIN_AUTH_KEY, '1')
     } catch {}
@@ -73,50 +76,6 @@ export function AdminProvider({
   }, [])
 
   useEffect(() => {
-    if (initialAuthed) {
-      setAuthed(true)
-      setAuthChecked(true)
-      try {
-        sessionStorage.setItem(ADMIN_AUTH_KEY, '1')
-      } catch {}
-      return
-    }
-
-    let active = true
-    const supabase = createClient()
-
-    const checkSession = async () => {
-      let isSupabaseAdmin = false
-      try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser()
-        if (user) {
-          const resolved = await resolveAdminProfile(supabase, user)
-          isSupabaseAdmin = resolved.isAdmin
-        }
-      } catch {}
-
-      if (!active) return
-
-      if (isSupabaseAdmin) {
-        setAuthed(true)
-        setAuthChecked(true)
-        try {
-          sessionStorage.setItem(ADMIN_AUTH_KEY, '1')
-        } catch {}
-      } else {
-        setAuthed(false)
-        setAuthChecked(true)
-        try {
-          sessionStorage.removeItem(ADMIN_AUTH_KEY)
-        } catch {}
-        router.replace('/')
-      }
-    }
-
-    void checkSession()
-
     const onAuthEvent = () => {
       try {
         setAuthed(sessionStorage.getItem(ADMIN_AUTH_KEY) === '1')
@@ -124,10 +83,9 @@ export function AdminProvider({
     }
     window.addEventListener('tv-admin-auth', onAuthEvent)
     return () => {
-      active = false
       window.removeEventListener('tv-admin-auth', onAuthEvent)
     }
-  }, [initialAuthed, router])
+  }, [])
 
   const logout = useCallback(async () => {
     setAuthed(false)
@@ -137,10 +95,6 @@ export function AdminProvider({
     window.dispatchEvent(new Event('tv-admin-auth'))
     try {
       await fetch('/api/admin/login', { method: 'DELETE' })
-    } catch {}
-    try {
-      const supabase = createClient()
-      await supabase.auth.signOut()
     } catch {}
     window.location.assign('/')
   }, [])

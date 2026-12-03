@@ -3,8 +3,6 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
-import { createClient as createServerClient } from '@/lib/supabase-server'
-import { resolveAdminProfile } from '@/lib/admin-auth'
 
 const ADMIN_COOKIE = 'tapvinci_admin_session'
 const SESSION_MAX_AGE_MS = 60 * 60 * 8 * 1000 // Must match /api/admin/login (8 hours).
@@ -147,35 +145,15 @@ function hasValidAdminCookie(): boolean {
 /**
  * Authenticate and authorize an admin caller before any service-role access.
  *
- * 1. Authenticate: read the Supabase session on the server with getUser().
- * 2. Authorize: require profiles.is_admin === true, or a valid signed admin
- *    console cookie (the password console does not create a Supabase session).
- * 3. Only after those checks pass, create the service-role client.
+ * Uses the dedicated signed `tapvinci_admin_session` httpOnly password cookie
+ * from /api/admin/login (never the Google card-owner session).
  */
 async function requireAdmin(): Promise<{ error: string } | { admin: AdminSupabase }> {
-  let isAdmin = false
-
-  try {
-    const supabase = createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (user) {
-      const resolved = await resolveAdminProfile(supabase, user)
-      isAdmin = resolved.isAdmin
-    }
-  } catch {
-    // Fall through to the admin console cookie check below.
+  if (!hasValidAdminCookie()) {
+    return { error: 'Not authorized. Sign in to /admin/login again.' }
   }
 
-  // The admin console authenticates with a signed, httpOnly password session
-  // instead of Supabase Auth, so a valid cookie is an authenticated admin.
-  if (!isAdmin && !hasValidAdminCookie()) {
-    return { error: 'Not authorized. Sign in to the admin console again.' }
-  }
-
-  // Service-role client creation is intentionally after both checks above.
+  // Service-role client creation is intentionally after the cookie check above.
   try {
     return { admin: supabaseAdmin() }
   } catch (error) {

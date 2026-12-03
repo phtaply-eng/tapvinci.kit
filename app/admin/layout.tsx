@@ -1,25 +1,13 @@
 import type { ReactNode } from 'react'
-import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase-server'
-import { resolveAdminProfile } from '@/lib/admin-auth'
+import { cookies } from 'next/headers'
+import { ADMIN_COOKIE_NAME, verifyAdminSessionToken } from '@/lib/admin-session'
 import AdminShell from '@/components/admin/AdminShell'
 
 export const dynamic = 'force-dynamic'
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
-  const supabase = createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const rawCookie = cookies().get(ADMIN_COOKIE_NAME)?.value
+  const isAuthed = await verifyAdminSessionToken(rawCookie)
 
-  if (!user) {
-    redirect('/login?next=/admin/overview')
-  }
-
-  const { isAdmin } = await resolveAdminProfile(supabase, user)
-  if (!isAdmin) {
-    redirect('/')
-  }
-
-  return <AdminShell initialAuthed={true}>{children}</AdminShell>
+  return <AdminShell initialAuthed={isAuthed}>{children}</AdminShell>
 }

@@ -73,15 +73,23 @@ function GlobalDemoToggleBar() {
 
 function AdminShellInner({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '/admin'
-  const { authed, authChecked, logout } = useAdmin()
+  const { authed, logout } = useAdmin()
   const [open, setOpen] = useState(false)
+  const isLoginRoute = pathname === '/admin/login'
 
   useEffect(() => {
     setOpen(false)
   }, [pathname])
 
+  useEffect(() => {
+    if (!isLoginRoute && !authed) {
+      window.location.replace('/admin/login')
+    }
+  }, [isLoginRoute, authed])
+
   const wrap = `${grotesk.variable} ${inter.variable} ac-root`
-  if (!authChecked || !authed) return <div className={`${wrap} min-h-screen bg-[#050505]`} />
+  if (isLoginRoute) return <div className={wrap}>{children}</div>
+  if (!authed) return <div className={`${wrap} min-h-screen bg-[#050505]`} />
 
   const isActive = (href: string) => {
     if (href === '/admin') return pathname === '/admin'

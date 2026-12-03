@@ -3,18 +3,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
-import { resolveAdminProfile } from "@/lib/admin-auth";
-
-function getSafeNextPath(): string | null {
-  if (typeof window === "undefined") return null;
-  const raw = new URLSearchParams(window.location.search).get("next");
-  if (!raw) return null;
-  const value = raw.trim();
-  if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
-    return null;
-  }
-  return value;
-}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -39,13 +27,6 @@ export default function LoginPage() {
       const user = data?.user;
       setUserEmail(user?.email ?? null);
       if (user) {
-        const safeNext = getSafeNextPath();
-        if (safeNext && (safeNext === "/admin" || safeNext.startsWith("/admin/"))) {
-          const resolved = await resolveAdminProfile(supabase, user);
-          router.replace(resolved.isAdmin ? safeNext : "/");
-          return;
-        }
-
         // Find the profile owned by this Google account
         // FIX: profiles has NO claimed_by column. Owner link is in cards:
         // cards.claimed_by = user id, cards.profile_id = profiles.id
@@ -83,14 +64,10 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     const supabase = createClient();
-    const safeNext = getSafeNextPath();
-    const redirectTo = safeNext
-      ? `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
-      : `${window.location.origin}/login`;
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo,
+        redirectTo: `${window.location.origin}/login`,
       },
     });
     if (error) {

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
-import { resolveAdminProfile } from '@/lib/admin-auth'
+import { ADMIN_COOKIE_NAME, verifyAdminSessionToken } from '@/lib/admin-session'
 
 // Dashboard auth is OFF unless explicitly enabled with ENFORCE_DASHBOARD_AUTH=true.
 const AUTH_ENFORCED = process.env.ENFORCE_DASHBOARD_AUTH === 'true'
@@ -37,24 +37,26 @@ export async function middleware(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname
 
-  // 3. Only admin users can access /admin and /admin/* routes.
-  //    Logged-out visitors are sent to /login first, then to /admin/overview if admin.
-  //    Signed-in non-admins are redirected to /.
+  // 3. Protect /admin and /admin/* using the dedicated admin password cookie session
+  //    (never the Google card-owner session).
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    if (error || !data.user) {
-      const target = pathname === '/admin' ? '/admin/overview' : pathname
-      const redirectUrl = request.nextUrl.clone()
-      redirectUrl.pathname = '/login'
-      redirectUrl.search = ''
-      redirectUrl.searchParams.set('next', target)
-      return NextResponse.redirect(redirectUrl)
+    const hasAdminSession = await verifyAdminSessionToken(
+      request.cookies.get(ADMIN_COOKIE_NAME)?.value
+    )
+
+    if (pathname === '/admin/login') {
+      if (hasAdminSession) {
+        const redirectUrl = request.nextUrl.clone()
+        redirectUrl.pathname = '/admin/overview'
+        redirectUrl.search = ''
+        return NextResponse.redirect(redirectUrl)
+      }
+      return response
     }
 
-    const { isAdmin } = await resolveAdminProfile(supabase, data.user)
-
-    if (!isAdmin) {
+    if (!hasAdminSession) {
       const redirectUrl = request.nextUrl.clone()
-      redirectUrl.pathname = '/'
+      redirectUrl.pathname = '/admin/login'
       redirectUrl.search = ''
       return NextResponse.redirect(redirectUrl)
     }
