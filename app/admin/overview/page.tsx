@@ -8,10 +8,11 @@ import AdminSearchFilterBar, {
   AdminEmptyFilterState,
   FoundersBadge,
 } from '@/components/admin/AdminSearchFilterBar'
-import { listAllCardsAction } from '../actions'
+import { listAllCardsAction, updateOrderAction } from '../actions'
 import {
   DEFAULT_ADMIN_FILTERS,
   FULFILLMENT_STAGES,
+  formatDateTime,
   formatMoney,
   formatShortDate,
   getDisplayName,
@@ -21,11 +22,14 @@ import {
   getOrderNumber,
   getPaymentStatus,
   getPlanAmount,
+  getPlanInfo,
   hasActiveAdminFilters,
   isCardToPrint,
   isDemoProfile,
   isFoundersClubMember,
   isInPrintQueue,
+  isPendingVerification,
+  isSoftDeletedProfile,
   matchesAdminFilters,
   parseValidDate,
   type AdminCardRow,
@@ -47,6 +51,13 @@ export default function AdminOverview() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [filters, setFilters] = useState<AdminFilterState>(DEFAULT_ADMIN_FILTERS)
+  const [payActionBusy, setPayActionBusy] = useState<string | null>(null)
+  const [toast, setToast] = useState('')
+
+  const showToast = (msg: string) => {
+    setToast(msg)
+    setTimeout(() => setToast(''), 2400)
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -81,18 +92,23 @@ export default function AdminOverview() {
   const foundersSet = useMemo(() => getFoundersClubSet(profiles), [profiles])
 
   const d = useMemo(() => {
-    const active = profiles.filter((p) => p.is_active !== false)
+    const nonDeleted = profiles.filter((p) => !isSoftDeletedProfile(p))
+    const active = nonDeleted.filter((p) => p.is_active !== false)
     const demo = active.filter(isDemoProfile)
-    const real = active.filter((p) => !isDemoProfile(p))
-    const visible = showDemos ? active : real
+    const realActive = active.filter((p) => !isDemoProfile(p))
+    const realAll = nonDeleted.filter((p) => !isDemoProfile(p))
+    const visible = showDemos ? active : realActive
 
-    const filteredReal = real.filter((p) =>
+    const filteredRealActive = realActive.filter((p) =>
+      matchesAdminFilters(p, cards, filters, foundersSet)
+    )
+    const filteredRealAll = realAll.filter((p) =>
       matchesAdminFilters(p, cards, filters, foundersSet)
     )
     const filteredVisible = visible.filter((p) =>
       matchesAdminFilters(p, cards, filters, foundersSet)
     )
-    const paidReal = filteredReal.filter((p) => getPaymentStatus(p) === 'paid')
+    const paidReal = filteredRealActive.filter((p) => getPaymentStatus(p) === 'paid')
 
     const now = new Date()
     const sameMonth = (v?: string | null, back = 0) => {
@@ -126,17 +142,20 @@ export default function AdminOverview() {
       byFul[getFulfillmentStatus(p)] += 1
     })
 
-    // Cards to Print = count of real orders where Payment is Paid and Fulfillment is Pending.
-    const toPrint = filteredReal.filter(isCardToPrint).length
-    const printQueueCount = filteredReal.filter(isInPrintQueue).length
-    const printing = filteredReal.filter(
+    // Cards to Print = count of real Card + Digital orders where Payment is Paid and Fulfillment is Pending.
+    const toPrint = filteredRealActive.filter(isCardToPrint).length
+    const printQueueCount = filteredRealActive.filter(isInPrintQueue).length
+    const printing = filteredRealActive.filter(
       (p) => getPaymentStatus(p) === 'paid' && getFulfillmentStatus(p) === 'printing'
     ).length
-    const toDeliver = filteredReal.filter(
+    const toDeliver = filteredRealActive.filter(
       (p) => getPaymentStatus(p) === 'paid' && getFulfillmentStatus(p) === 'shipped'
     ).length
-    const awaitingPay = filteredReal.filter((p) => getPaymentStatus(p) === 'pending').length
-    const failedPay = filteredReal.filter((p) => getPaymentStatus(p) === 'failed').length
+    const awaitingPay = filteredRealAll.filter((p) => getPaymentStatus(p) === 'pending').length
+    const failedPay = filteredRealAll.filter((p) => getPaymentStatus(p) === 'failed').length
+
+    // New payment to verify: non-demo profiles with payment_status === 'pending'.
+    const pendingVerifications = filteredRealAll.filter(isPendingVerification)
 
     const allIncompleteProfiles = visible
       .map((p) => ({ profile: p, checklist: getOnboardingChecklist(p, cards) }))
@@ -150,7 +169,7 @@ export default function AdminOverview() {
 
     return {
       active,
-      real,
+      real: realActive,
       demo,
       visible: filteredVisible,
       unfilteredVisibleCount: visible.length,
@@ -166,11 +185,53 @@ export default function AdminOverview() {
       printQueueCount,
       printing,
       toDeliver,
+      pendingVerifications,
       allIncompleteCount: allIncompleteProfiles.length,
       incompleteProfiles,
       recent: filteredVisible.slice(0, 5),
     }
   }, [profiles, cards, showDemos, filters, foundersSet])
+
+  async function handleMarkPaid(profile: AdminProfileRow) {
+    const profileId = String(profile.id || '').trim()
+    if (!profileId || payActionBusy) return
+    setPayActionBusy(profile.username)
+    const plan = getPlanInfo(profile)
+    const result = await updateOrderAction(profileId, {
+      payment_status: 'paid',
+      is_active: true,
+      paid_at: new Date().toISOString(),
+      payment_note: null,
+      fulfillment: plan.tier === 'card' ? 'pending' : 'completed',
+    }).catch(() => ({ ok: false as const, error: 'Could not reach the server.' }))
+    setPayActionBusy(null)
+    if (!result.ok) return showToast('Failed: ' + result.error)
+    setProfiles((list) =>
+      list.map((r) => (r.id === profileId ? { ...r, ...(result.profile as AdminProfileRow) } : r))
+    )
+    showToast(
+      plan.tier === 'card'
+        ? `${profile.username} marked Paid & added to Print Queue!`
+        : `${profile.username} marked Paid & profile is now live!`
+    )
+  }
+
+  async function handleAskResend(profile: AdminProfileRow) {
+    const profileId = String(profile.id || '').trim()
+    if (!profileId || payActionBusy) return
+    setPayActionBusy(profile.username)
+    const result = await updateOrderAction(profileId, {
+      payment_status: 'unpaid',
+      is_active: false,
+      payment_note: 'Your reference was not found, please check and resend.',
+    }).catch(() => ({ ok: false as const, error: 'Could not reach the server.' }))
+    setPayActionBusy(null)
+    if (!result.ok) return showToast('Failed: ' + result.error)
+    setProfiles((list) =>
+      list.map((r) => (r.id === profileId ? { ...r, ...(result.profile as AdminProfileRow) } : r))
+    )
+    showToast(`Asked ${profile.username} to check and resend reference`)
+  }
 
   const reviewAvg = reviews.length
     ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10
@@ -230,7 +291,10 @@ export default function AdminOverview() {
   )
   const demoCount = d.demo.length
   const hasRevenue = d.months.some((m) => m.revenue > 0)
-  const hasAttention = orderAlerts.length > 0 || d.incompleteProfiles.length > 0
+  const hasAttention =
+    d.pendingVerifications.length > 0 ||
+    orderAlerts.length > 0 ||
+    d.incompleteProfiles.length > 0
 
   return (
     <div className="min-h-screen bg-[#050505] text-white p-4 md:p-8">
@@ -356,6 +420,87 @@ export default function AdminOverview() {
               )
             ) : (
               <div className="space-y-4">
+                {d.pendingVerifications.length > 0 && (
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[1.5px] text-[#FFC21C] font-bold mb-2">
+                      New payment to verify ({d.pendingVerifications.length})
+                    </p>
+                    <ul className="space-y-2.5">
+                      {d.pendingVerifications.map((p) => {
+                        const plan = getPlanInfo(p)
+                        const receipt = String(p.payment_receipt_url || p.receipt_url || '').trim()
+                        const busy = payActionBusy === p.username
+                        return (
+                          <li
+                            key={p.username}
+                            className="rounded-xl bg-[#0A0A0A] border border-[#D4AF37]/35 p-3.5 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[13px] font-bold text-white">
+                                    {getDisplayName(p)}
+                                  </span>
+                                  <Link
+                                    href={`/admin/profiles?profile=${encodeURIComponent(p.username)}`}
+                                    className="text-[11px] text-[#D4AF37] hover:underline"
+                                  >
+                                    /{p.username}
+                                  </Link>
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#D4AF37]/15 text-[#FFC21C] font-bold">
+                                    {plan.label} · {formatMoney(plan.amount)}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-[#A1A1A1] mt-1">
+                                  Method:{' '}
+                                  <b className="text-white uppercase">
+                                    {String(p.payment_method || 'gcash')}
+                                  </b>{' '}
+                                  · Ref:{' '}
+                                  <b className="font-mono text-[#FFC21C]">
+                                    {String(p.payment_reference || 'Not provided')}
+                                  </b>{' '}
+                                  · Submitted{' '}
+                                  {formatDateTime(p.payment_submitted_at || p.created_at)}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {receipt && (
+                                  <a
+                                    href={receipt}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="ac-mini !inline-flex items-center"
+                                  >
+                                    <i className="fa-solid fa-receipt mr-1.5" aria-hidden="true" />
+                                    Receipt
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleAskResend(p)}
+                                  disabled={busy}
+                                  className="ac-mini ac-mini-red disabled:opacity-50"
+                                >
+                                  Ask to Resend
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleMarkPaid(p)}
+                                  disabled={busy}
+                                  className="ac-mini ac-mini-gold disabled:opacity-50"
+                                >
+                                  {busy ? 'Saving...' : 'Mark as Paid'}
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                )}
+
                 {orderAlerts.length > 0 && (
                   <ul className="space-y-2">
                     {orderAlerts.map((t) => (
@@ -651,6 +796,11 @@ export default function AdminOverview() {
           </Link>
         </div>
       </div>
+      {toast && (
+        <div className="success-toast" role="status">
+          {toast}
+        </div>
+      )}
     </div>
   )
 }

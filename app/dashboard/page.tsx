@@ -5,8 +5,10 @@ import TaplyTemplate from '../../components/TaplyTemplate'
 import UnifiedEditForm from '../../components/dashboard/UnifiedEditForm'
 import { createClient } from '@/lib/supabase-browser' // FIXED
 import HamburgerMenu from '@/components/HamburgerMenu'
-import PaymentModal, { type PaymentSubmission } from '../../components/PaymentModal'
+import PaymentModal, { type PaymentSubmission, type PlanTier } from '../../components/PaymentModal'
 import { DEFAULT_SOCIALS, DEFAULT_VISIBLE } from '../../lib/profile-config'
+import { isDemoProfile } from '@/lib/admin-helpers'
+import { checkLinkedNfcCardAction } from '../c/[cardId]/actions'
 
 const RECEIPT_BUCKET = 'payment-proofs'
 
@@ -74,6 +76,8 @@ export default function Dashboard() {
   const livePreviewRef = useRef<HTMLDivElement>(null)
 
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false)
+  const [initialPlanTier, setInitialPlanTier] = useState<PlanTier>('card')
+  const [linkedCardCode, setLinkedCardCode] = useState<string | null>(null)
 
   const [demoCode, setDemoCode] = useState('')
   const [showDemoCode, setShowDemoCode] = useState(false)
@@ -124,18 +128,126 @@ export default function Dashboard() {
 
   useEffect(() => {
     const load = async () => {
-      const editParam = (
-        new URLSearchParams(window.location.search).get('edit') || ''
-      )
-        .trim()
-        .toLowerCase()
-      const username = (
-        editParam ||
-        process.env.NEXT_PUBLIC_DEFAULT_USERNAME ||
-        'TapVinci'
-      ).toLowerCase()
+      const searchParams = new URLSearchParams(window.location.search)
+      const pkgParam = (searchParams.get('package') || '').trim().toLowerCase()
+      if (pkgParam === 'digital' || pkgParam === 'digital_only') {
+        setInitialPlanTier('digital')
+      } else if (pkgParam === 'card' || pkgParam === 'card_digital') {
+        setInitialPlanTier('card')
+      }
 
-      const { data } = await supabase.from('profiles').select('*').eq('username', username).single()
+      const editParam = (searchParams.get('edit') || '').trim().toLowerCase()
+
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+
+      if (editParam) {
+        const { data } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('username', editParam)
+          .maybeSingle()
+        if (!data) return
+        setProfile((previous: any) => ({
+          ...previous,
+          ...data,
+          socials: { ...DEFAULT_SOCIALS, ...(data.socials || {}) },
+          socials_visible: { ...DEFAULT_VISIBLE, ...(data.socials_visible || {}) },
+        }))
+        if (String(data.card_code || '').trim()) {
+          setLinkedCardCode(String(data.card_code).trim())
+        } else if (user) {
+          const cardCheck = await checkLinkedNfcCardAction(data.id ?? null).catch(() => ({
+            hasCard: false,
+            cardCode: null,
+            profileId: null,
+          }))
+          if (cardCheck.hasCard) {
+            setLinkedCardCode(cardCheck.cardCode || 'LINKED')
+          }
+        }
+        return
+      }
+
+      if (user) {
+        let matched: any = null
+        const { data: ownedRows } = await supabase
+          .from('profiles')
+          .select('*')
+          .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
+          .limit(1)
+
+        if (ownedRows && ownedRows.length > 0) {
+          matched = ownedRows[0]
+        } else if (user.email) {
+          const { data: byEmail } = await supabase
+            .from('profiles')
+            .select('*')
+            .ilike('email', user.email.trim().toLowerCase())
+            .limit(1)
+          if (byEmail && byEmail.length > 0) {
+            matched = byEmail[0]
+          }
+        }
+
+        const cardCheck = await checkLinkedNfcCardAction(matched?.id ?? null).catch(() => ({
+          hasCard: false,
+          cardCode: null,
+          profileId: null,
+        }))
+        if (cardCheck.hasCard) {
+          setLinkedCardCode(cardCheck.cardCode || 'LINKED')
+        }
+
+        if (!matched && cardCheck.profileId) {
+          const { data: byCardProfile } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', cardCheck.profileId)
+            .maybeSingle()
+          if (byCardProfile) {
+            matched = byCardProfile
+          }
+        }
+
+        if (matched) {
+          if (String(matched.card_code || '').trim()) {
+            setLinkedCardCode(String(matched.card_code).trim())
+          }
+          setProfile((previous: any) => ({
+            ...previous,
+            ...matched,
+            socials: { ...DEFAULT_SOCIALS, ...(matched.socials || {}) },
+            socials_visible: { ...DEFAULT_VISIBLE, ...(matched.socials_visible || {}) },
+          }))
+          return
+        }
+
+        // Signed-in user without a profile yet starts with an unpublished draft.
+        setProfile((previous: any) => ({
+          ...previous,
+          id: undefined,
+          owner_id: user.id,
+          username: '',
+          name: String(user.user_metadata?.full_name || '').trim(),
+          email: String(user.email || '').trim(),
+          payment_status: cardCheck.hasCard ? 'paid' : 'unpaid',
+          is_active: cardCheck.hasCard,
+          is_admin: false,
+          is_demo: false,
+        }))
+        return
+      }
+
+      const fallbackUsername = (
+        process.env.NEXT_PUBLIC_DEFAULT_USERNAME || 'TapVinci'
+      ).toLowerCase()
+      const { data } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('username', fallbackUsername)
+        .maybeSingle()
       if (!data) return
 
       setProfile((previous: any) => ({
@@ -185,12 +297,24 @@ export default function Dashboard() {
       'views',
       'receipt_url',
       'payment_status',
+      'payment_reference',
+      'payment_receipt_url',
+      'payment_submitted_at',
+      'payment_note',
       'is_active',
       'is_admin',
       'is_demo',
       'paid_at',
       'fulfillment',
       'fulfilled_at',
+      'courier',
+      'tracking_number',
+      'card_code',
+      'delivery_name',
+      'delivery_phone',
+      'delivery_address',
+      'delivery_courier',
+      'delivery_note',
       'deactivated_at',
       'package',
       'plan_tier',
@@ -220,53 +344,124 @@ export default function Dashboard() {
         throw new Error('No active session found. Please log in again.')
       }
 
-      const fixed = {
-        ...rest,
-        id: user.id,
-        owner_id: user.id,
-        username: fixedUsername,
+      const isDemoOrAdmin = isDemoProfile(profile) || isAdminAccount
+      const rawPayStatus = String(profile.payment_status || '').trim().toLowerCase()
+      const isPaid = rawPayStatus === 'paid'
+      const isPending = !isDemoOrAdmin && rawPayStatus === 'pending'
+
+      // Check whether this user already has a saved profile row.
+      const existingId = String(profile.id || '').trim()
+      let targetProfileId = existingId
+      if (!targetProfileId) {
+        const { data: existingRow } = await supabase
+          .from('profiles')
+          .select('id')
+          .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
+          .limit(1)
+          .maybeSingle()
+        targetProfileId = String(existingRow?.id || '').trim()
       }
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .update(fixed)
-        .eq('id', user.id)
-        .select('*')
-        .single()
+      let profileHasCard = Boolean(linkedCardCode || String(profile.card_code || '').trim())
+      if (!profileHasCard) {
+        const liveCardCheck = await checkLinkedNfcCardAction(targetProfileId || null).catch(() => ({
+          hasCard: false,
+          cardCode: null,
+          profileId: null,
+        }))
+        if (liveCardCheck.hasCard) {
+          profileHasCard = true
+          setLinkedCardCode(liveCardCheck.cardCode || 'LINKED')
+        }
+      }
 
-      if (error) throw error
-      if (!data) throw new Error('The database did not return the saved profile.')
+      const nowIso = new Date().toISOString()
+      let savedData: any = null
+      if (targetProfileId) {
+        const updatePayload: Record<string, any> = {
+          ...rest,
+          owner_id: profile.owner_id || user.id,
+          username: fixedUsername,
+        }
+        if (profileHasCard) {
+          updatePayload.payment_status = 'paid'
+          updatePayload.is_active = true
+          updatePayload.payment_note = null
+          updatePayload.paid_at = profile.paid_at || nowIso
+        }
+        let { data, error } = await supabase
+          .from('profiles')
+          .update(updatePayload)
+          .eq('id', targetProfileId)
+          .select('*')
+          .single()
+        if (error && profileHasCard && /payment_note/i.test(error.message || '')) {
+          const { payment_note: _omitNote, ...withoutNote } = updatePayload
+          const retry = await supabase
+            .from('profiles')
+            .update(withoutNote)
+            .eq('id', targetProfileId)
+            .select('*')
+            .single()
+          data = retry.data
+          error = retry.error
+        }
+        if (error) throw error
+        savedData = data
+      } else {
+        const insertPayload: Record<string, any> = {
+          ...rest,
+          id: user.id,
+          owner_id: user.id,
+          username: fixedUsername,
+          role: 'professional',
+          is_active: isDemoOrAdmin || profileHasCard,
+          payment_status: isDemoOrAdmin || profileHasCard ? 'paid' : 'unpaid',
+          package: profileHasCard ? 'card' : initialPlanTier,
+          plan_tier: profileHasCard ? 'card' : initialPlanTier,
+          fulfillment: profileHasCard ? 'completed' : 'pending',
+        }
+        if (profileHasCard) {
+          insertPayload.paid_at = nowIso
+        }
+        const { data, error } = await supabase
+          .from('profiles')
+          .insert(insertPayload)
+          .select('*')
+          .single()
+        if (error) throw error
+        savedData = data
+      }
+
+      if (!savedData) throw new Error('The database did not return the saved profile.')
 
       setProfile((previous: any) => ({
         ...previous,
-        ...data,
-        socials: { ...DEFAULT_SOCIALS, ...(data.socials || {}) },
-        socials_visible: { ...DEFAULT_VISIBLE, ...(data.socials_visible || {}) },
-        is_admin: profile.is_admin === true,
-        is_active: true,
-        payment_status: 'paid',
+        ...savedData,
+        socials: { ...DEFAULT_SOCIALS, ...(savedData.socials || {}) },
+        socials_visible: { ...DEFAULT_VISIBLE, ...(savedData.socials_visible || {}) },
+        is_admin: previous.is_admin === true || savedData.is_admin === true,
       }))
 
-      showToast('Profile updated successfully')
+      if (profileHasCard) {
+        showToast('Profile saved and live!')
+      } else if (isDemoOrAdmin || isPaid) {
+        showToast('Profile updated successfully')
+      } else if (isPending) {
+        showToast('Draft saved — your payment is waiting for verification.')
+      } else {
+        showToast('Draft saved! Complete payment to activate your profile.')
+        setIsPaymentModalOpen(true)
+      }
     } catch (error) {
       console.error('RAW SAVE ERROR:', JSON.stringify(error, null, 2))
-      const rawError = error as {
-        message?: string
-        details?: string
-        hint?: string
-        code?: string
-      }
-      console.error('RAW SAVE ERROR FIELDS:', {
-        code: rawError?.code,
-        message: rawError?.message,
-        details: rawError?.details,
-        hint: rawError?.hint,
-      })
-      console.error('[Admin save] Profile save failed:', error)
+      console.error('[Dashboard save] Profile save failed:', error)
       showToast(
         isDuplicateUsername(error)
           ? 'That username is already taken. Please choose another one.'
-          : 'Could not save profile. Please try again.'
+          : error instanceof Error && error.message
+            ? error.message
+            : 'Could not save profile. Please try again.'
       )
     } finally {
       setSaving(false)
@@ -274,70 +469,111 @@ export default function Dashboard() {
   }
 
   const handleConfirmPayment = async ({
-    receiptFile,
     planTier,
     planAmount,
     paymentMethod,
+    paymentReference,
+    receiptFile,
+    delivery,
   }: PaymentSubmission) => {
     setSaving(true)
     const fixedUsername = String(profile.username || '').trim().toLowerCase()
 
-    const { id: _id, created_at: _createdAt, role: _role, tier: _tier, ...rest } = profile
-
     try {
-      const rawExt = receiptFile.name.split('.').pop()?.toLowerCase() || ''
-      const fileExt = /^(jpe?g|png|pdf)$/.test(rawExt)
-        ? rawExt
-        : receiptFile.type === 'application/pdf'
-          ? 'pdf'
-          : receiptFile.type === 'image/png'
-            ? 'png'
-            : 'jpg'
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
 
-      const path = `${fixedUsername}/receipts/receipt-${Date.now()}.${fileExt}`
-      const { error: uploadError } = await supabase.storage
-        .from(RECEIPT_BUCKET)
-        .upload(path, receiptFile)
-      if (uploadError) throw new Error('Receipt upload failed. Please try again.')
+      let receiptUrl: string | null = null
+      if (receiptFile) {
+        const rawExt = receiptFile.name.split('.').pop()?.toLowerCase() || ''
+        const fileExt = /^(png|jpe?g|webp)$/.test(rawExt)
+          ? rawExt
+          : receiptFile.type === 'image/webp'
+            ? 'webp'
+            : receiptFile.type === 'image/png'
+              ? 'png'
+              : 'jpg'
 
-      const receiptUrl = supabase.storage.from(RECEIPT_BUCKET).getPublicUrl(path).data.publicUrl
-      const isDemoAccount = demoCode.trim() === process.env.NEXT_PUBLIC_DEMO_SECRET_CODE
+        const path = `${fixedUsername}/receipts/receipt-${Date.now()}.${fileExt}`
+        const { error: uploadError } = await supabase.storage
+          .from(RECEIPT_BUCKET)
+          .upload(path, receiptFile)
+        if (uploadError) throw new Error('Receipt upload failed. Please try again.')
 
-      const fixed = {
-        ...rest,
+        receiptUrl = supabase.storage.from(RECEIPT_BUCKET).getPublicUrl(path).data.publicUrl
+      }
+
+      const isDemoAccount =
+        demoCode.trim() !== '' && demoCode.trim() === process.env.NEXT_PUBLIC_DEMO_SECRET_CODE
+
+      const paymentPatch: Record<string, any> = {
         username: fixedUsername,
         role: 'professional',
-        receipt_url: receiptUrl,
-        payment_status: 'pending',
-        is_active: false,
-        is_demo: isDemoAccount,
         package: planTier,
         plan_tier: planTier,
         plan_amount: planAmount,
         payment_method: paymentMethod,
+        payment_reference: paymentReference,
+        payment_submitted_at: new Date().toISOString(),
+        payment_status: 'pending',
+        payment_note: null,
+        is_active: false,
+        is_demo: isDemoAccount,
+        fulfillment: 'pending',
+      }
+      if (planTier === 'card' && delivery) {
+        paymentPatch.delivery_name = delivery.name
+        paymentPatch.delivery_phone = delivery.phone
+        paymentPatch.delivery_address = delivery.address
+        paymentPatch.delivery_courier = delivery.courier
+        paymentPatch.delivery_note = delivery.note || null
+      }
+      if (receiptUrl) {
+        paymentPatch.payment_receipt_url = receiptUrl
+        paymentPatch.receipt_url = receiptUrl
       }
 
-      const { data: existing } = await supabase
-        .from('profiles')
-        .select('username')
-        .eq('username', fixed.username)
-        .maybeSingle()
-      const isNewProfile = !existing
+      const targetId = String(profile.id || user?.id || '').trim()
 
-      const { data: saved, error: dbError } = await supabase
-        .from('profiles')
-        .upsert(fixed, { onConflict: 'username' })
-        .select('*')
-        .single()
+      const runSave = async (payload: Record<string, any>) => {
+        if (targetId) {
+          const { data, error } = await supabase
+            .from('profiles')
+            .update(payload)
+            .eq('id', targetId)
+            .select('*')
+            .maybeSingle()
+          if (!error && data) return { data, error: null }
+          if (error && !/plan_amount/i.test(error.message)) return { data: null, error }
+        }
+        return supabase
+          .from('profiles')
+          .upsert({ ...payload, ...(user?.id ? { id: targetId || user.id, owner_id: user.id } : {}) }, { onConflict: 'username' })
+          .select('*')
+          .single()
+      }
 
-      if (dbError) {
+      let { data: saved, error: dbError } = await runSave(paymentPatch)
+      if (dbError && /plan_amount/i.test(dbError.message)) {
+        const { plan_amount: _omit, ...withoutAmount } = paymentPatch
+        const retry = await runSave(withoutAmount)
+        saved = retry.data
+        dbError = retry.error
+      }
+
+      if (dbError || !saved) {
+        if (dbError && /delivery_(name|phone|address|courier|note)/i.test(dbError.message)) {
+          throw new Error(
+            'Run supabase-payment-verification.sql in Supabase SQL Editor first to save delivery details.'
+          )
+        }
         throw new Error(
           isDuplicateUsername(dbError)
             ? 'That username is already taken. Please choose another one.'
-            : 'Database save failed. Please try again.'
+            : dbError?.message || 'Database save failed. Please try again.'
         )
       }
-      if (!saved) throw new Error('Database save failed. Please try again.')
 
       setProfile((previous: any) => ({
         ...previous,
@@ -346,13 +582,16 @@ export default function Dashboard() {
         socials_visible: { ...DEFAULT_VISIBLE, ...(saved.socials_visible || {}) },
       }))
 
+      setIsPaymentModalOpen(false)
+      showToast('Payment submitted! Waiting for verification.')
+
       try {
         fetch('/api/send-notification', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            username: fixed.username,
-            type: isNewProfile ? 'created' : 'updated',
+            username: fixedUsername,
+            type: 'updated',
           }),
           keepalive: true,
         }).catch(() => {})
@@ -368,12 +607,35 @@ export default function Dashboard() {
   void adminSession
   void forceAdminPreview
 
+  const hasPhysicalCard = Boolean(linkedCardCode || String(profile.card_code || '').trim())
+  const isDemoOrAdmin = isDemoProfile(profile) || isAdminAccount
+  const payStatus = String(profile.payment_status || '').trim().toLowerCase()
+  const isPendingVerification = !isDemoOrAdmin && !hasPhysicalCard && payStatus === 'pending'
+  const isResendNeeded =
+    !isDemoOrAdmin &&
+    !hasPhysicalCard &&
+    (payStatus === 'unpaid' || payStatus === 'failed') &&
+    Boolean(profile.payment_note)
+  const isUnpaidDraft =
+    !isDemoOrAdmin &&
+    !hasPhysicalCard &&
+    (payStatus === 'unpaid' || payStatus === 'failed') &&
+    !profile.payment_note
+
   return (
     <>
       <HamburgerMenu />
 
       <PaymentModal
         isOpen={isPaymentModalOpen}
+        username={String(profile.username || '').trim().toLowerCase()}
+        initialPlanTier={initialPlanTier}
+        initialDelivery={{
+          name: String(profile.delivery_name || profile.name || '').trim(),
+          phone: String(profile.delivery_phone || profile.phone || '').trim(),
+          courier: String(profile.delivery_courier || '').trim(),
+          note: String(profile.delivery_note || '').trim(),
+        }}
         onClose={() => setIsPaymentModalOpen(false)}
         onConfirm={handleConfirmPayment}
       />
@@ -430,6 +692,65 @@ export default function Dashboard() {
                   className="edit-panel h-auto min-h-0 space-y-4 rounded-2xl bg-zinc-900 p-6 pb-6"
                   style={{ height: 'auto', minHeight: 0 }}
                 >
+                  {isPendingVerification && (
+                    <div
+                      role="status"
+                      className="rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 p-4 text-left space-y-1.5"
+                    >
+                      <p className="text-xs font-bold uppercase tracking-wider text-[#FFC21C]">
+                        Pending Verification
+                      </p>
+                      <p className="text-sm text-white leading-relaxed">
+                        Your payment is waiting for verification. Reference:{' '}
+                        <span className="font-mono font-bold text-[#FFC21C]">
+                          {profile.payment_reference || 'N/A'}
+                        </span>
+                        . We will activate your profile after we check your GCash / Maya payment.
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        You can keep editing your draft and check Live Preview anytime. Your public link will go live once verified.
+                      </p>
+                    </div>
+                  )}
+
+                  {isResendNeeded && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <p className="text-xs font-bold uppercase tracking-wider text-red-300">
+                          Payment Reference Needs Attention
+                        </p>
+                        <p className="text-sm text-white">{profile.payment_note}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsPaymentModalOpen(true)}
+                        className="rounded-xl bg-[#E8C766] hover:bg-[#D4AF37] px-4 py-2 text-xs font-bold text-black transition"
+                      >
+                        Submit Payment Again
+                      </button>
+                    </div>
+                  )}
+
+                  {isUnpaidDraft && (
+                    <div className="rounded-xl border border-zinc-700 bg-zinc-950/60 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-zinc-300">
+                        Draft mode — fill out your profile and click <b className="text-white">Save Profile</b> to choose a plan and pay via GCash / Maya.
+                      </p>
+                      {profile.username && (
+                        <button
+                          type="button"
+                          onClick={() => setIsPaymentModalOpen(true)}
+                          className="rounded-lg border border-[#D4AF37]/50 px-3 py-1.5 text-[11px] font-bold text-[#E8C766] hover:bg-[#D4AF37]/10 transition"
+                        >
+                          Activate Now
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <UnifiedEditForm
                     profile={profile}
                     setProfile={setProfile}

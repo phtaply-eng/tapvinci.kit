@@ -57,11 +57,22 @@ export type AdminProfileRow = {
   plan_amount?: number | string | null
   payment_method?: string | null
   payment_status?: string | null
+  payment_reference?: string | null
+  payment_receipt_url?: string | null
+  payment_submitted_at?: string | null
+  payment_note?: string | null
   paid_at?: string | null
   fulfillment?: string | null
   fulfilled_at?: string | null
   courier?: string | null
   tracking_number?: string | null
+  card_code?: string | null
+  delivery_name?: string | null
+  delivery_phone?: string | null
+  delivery_address?: string | null
+  delivery_courier?: string | null
+  delivery_note?: string | null
+  deactivated_at?: string | null
   views?: number | null
   created_at?: string | null
   [key: string]: unknown
@@ -277,25 +288,35 @@ export function getRawFulfillmentStatus(p: AdminProfileRow): RawFulfillmentStatu
   return getFulfillmentStatus(p)
 }
 
+export function isSoftDeletedProfile(p: AdminProfileRow): boolean {
+  return p.is_active === false && Boolean(p.deactivated_at)
+}
+
+export function isPendingVerification(p: AdminProfileRow): boolean {
+  return !isDemoProfile(p) && !isSoftDeletedProfile(p) && getPaymentStatus(p) === 'pending'
+}
+
 /**
- * Cards to Print = count of active real orders where Payment is Paid and
- * Fulfillment is Pending.
+ * Cards to Print = count of active real Card + Digital orders where Payment is Paid
+ * and Fulfillment is Pending. Digital Only orders never enter the card Print Queue.
  */
 export function isCardToPrint(p: AdminProfileRow): boolean {
   return (
     p.is_active !== false &&
     !isDemoProfile(p) &&
+    getPlanTier(p) === 'card' &&
     getPaymentStatus(p) === 'paid' &&
     getFulfillmentStatus(p) === 'pending'
   )
 }
 
 /**
- * Print Queue = active real orders where Payment is Paid and Fulfillment is
- * Pending or Printing. Demo orders never enter the Print Queue.
+ * Print Queue = active real Card + Digital orders where Payment is Paid and Fulfillment is
+ * Pending or Printing. Demo orders and Digital Only orders never enter the Print Queue.
  */
 export function isInPrintQueue(p: AdminProfileRow): boolean {
   if (p.is_active === false || isDemoProfile(p)) return false
+  if (getPlanTier(p) !== 'card') return false
   if (getPaymentStatus(p) !== 'paid') return false
   const ful = getFulfillmentStatus(p)
   return ful === 'pending' || ful === 'printing'

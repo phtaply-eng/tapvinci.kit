@@ -162,7 +162,8 @@ export default function ClaimScreen({ code, message }: { code: string; message?:
   }
 
   const buildCallbackUrl = () => {
-    return `${window.location.origin}/auth/callback?next=/c/${encodeURIComponent(code)}`
+    const nextPath = `/c/${encodeURIComponent(code)}?claim=1`
+    return `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`
   }
 
   const handleGoogle = async () => {

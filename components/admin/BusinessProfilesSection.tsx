@@ -11,6 +11,8 @@ import {
   DEFAULT_ADMIN_FILTERS,
   SITE_URL,
   buildReminderMessage,
+  formatDateTime,
+  formatMoney,
   formatShortDate,
   getDisplayName,
   getFoundersClubSet,
@@ -22,6 +24,7 @@ import {
   hasActiveAdminFilters,
   isDemoProfile,
   isFoundersClubMember,
+  isSoftDeletedProfile,
   matchesAdminFilters,
   type AdminCardRow,
   type AdminFilterState,
@@ -99,13 +102,14 @@ export default function BusinessProfilesSection({
 
   const [emailDraft, setEmailDraft] = useState('')
   const [savingEmail, setSavingEmail] = useState(false)
+  const [payActionBusy, setPayActionBusy] = useState<string | null>(null)
   const [uploadingQr, setUploadingQr] = useState<'gcash' | 'maya' | null>(null)
   const gcashRef = useRef<HTMLInputElement>(null)
   const mayaRef = useRef<HTMLInputElement>(null)
 
   const scopedProfiles = useMemo(() => {
     return profiles
-      .filter((p) => p.is_active !== false)
+      .filter((p) => !isSoftDeletedProfile(p))
       .filter((p) => (showDemos ? true : !isDemoProfile(p)))
   }, [profiles, showDemos])
 
@@ -255,6 +259,43 @@ export default function BusinessProfilesSection({
     toast('Email saved — checklist updated!')
   }
 
+  async function handleMarkPaid(profile: AdminProfileRow) {
+    const profileId = String(profile.id || '').trim()
+    if (!profileId || payActionBusy) return
+    setPayActionBusy(profile.username)
+    const plan = getPlanInfo(profile)
+    const result = await updateOrderAction(profileId, {
+      payment_status: 'paid',
+      is_active: true,
+      paid_at: new Date().toISOString(),
+      payment_note: null,
+      fulfillment: plan.tier === 'card' ? 'pending' : 'completed',
+    }).catch(() => ({ ok: false as const, error: 'Could not mark as paid.' }))
+    setPayActionBusy(null)
+    if (!result.ok) return toast(result.error)
+    onProfileUpdated(result.profile as AdminProfileRow)
+    toast(
+      plan.tier === 'card'
+        ? `${profile.username} marked Paid & added to Print Queue!`
+        : `${profile.username} marked Paid & profile is now live!`
+    )
+  }
+
+  async function handleAskResend(profile: AdminProfileRow) {
+    const profileId = String(profile.id || '').trim()
+    if (!profileId || payActionBusy) return
+    setPayActionBusy(profile.username)
+    const result = await updateOrderAction(profileId, {
+      payment_status: 'unpaid',
+      is_active: false,
+      payment_note: 'Your reference was not found, please check and resend.',
+    }).catch(() => ({ ok: false as const, error: 'Could not update payment status.' }))
+    setPayActionBusy(null)
+    if (!result.ok) return toast(result.error)
+    onProfileUpdated(result.profile as AdminProfileRow)
+    toast(`Asked ${profile.username} to check and resend reference`)
+  }
+
   async function uploadQrQuickFix(files: FileList | null, kind: 'gcash' | 'maya') {
     if (!files || files.length === 0 || !selectedEntry) return
     const profile = selectedEntry.profile
@@ -399,7 +440,7 @@ export default function BusinessProfilesSection({
                   </td>
                 </tr>
               ) : (
-                filtered.map(({ profile, checklist, plan, ful }) => (
+                filtered.map(({ profile, checklist, plan, pay, ful }) => (
                   <tr
                     key={profile.username}
                     className="ac-row cursor-pointer"
@@ -492,7 +533,7 @@ export default function BusinessProfilesSection({
                         {checklist.linkedCard?.card_code || 'No card linked'}
                       </p>
                       <p className="text-[10px] text-[#A1A1A1] uppercase mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <span>{plan.label} · {ful}</span>
+                        <span>{plan.label} · {pay} · {ful}</span>
                         {isFoundersClubMember(profile, foundersSet) && <FoundersBadge />}
                       </p>
                     </td>
@@ -519,6 +560,16 @@ export default function BusinessProfilesSection({
                         >
                           Send reminder
                         </button>
+                        {!isDemoProfile(profile) && pay !== 'paid' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkPaid(profile)}
+                            disabled={payActionBusy === profile.username}
+                            className="ac-mini ac-mini-gold disabled:opacity-50"
+                          >
+                            {payActionBusy === profile.username ? 'Saving...' : 'Mark as Paid'}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -610,6 +661,97 @@ export default function BusinessProfilesSection({
                   Full editor →
                 </Link>
               </div>
+
+              {/* Payment Verification (manual Mark as Paid for friends nearby or pending submissions) */}
+              {!isDemoProfile(selectedEntry.profile) && (
+                <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0A0A0A] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] uppercase tracking-[1.5px] text-[#D4AF37] font-bold">
+                        Payment &amp; Activation
+                      </p>
+                      <p className="text-xs text-[#A1A1A1] mt-1">
+                        Plan: <b className="text-white">{selectedEntry.plan.label}</b> (
+                        {formatMoney(selectedEntry.plan.amount)}) · Status:{' '}
+                        <b
+                          className={
+                            selectedEntry.pay === 'paid'
+                              ? 'text-[#00D632]'
+                              : selectedEntry.pay === 'pending'
+                                ? 'text-[#FFC21C]'
+                                : 'text-red-300'
+                          }
+                        >
+                          {selectedEntry.pay.toUpperCase()}
+                        </b>
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedEntry.pay === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleAskResend(selectedEntry.profile)}
+                          disabled={payActionBusy === selectedEntry.profile.username}
+                          className="ac-mini ac-mini-red disabled:opacity-50"
+                        >
+                          Ask to Resend
+                        </button>
+                      )}
+                      {selectedEntry.pay !== 'paid' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkPaid(selectedEntry.profile)}
+                          disabled={payActionBusy === selectedEntry.profile.username}
+                          className="ac-mini ac-mini-gold disabled:opacity-50"
+                        >
+                          {payActionBusy === selectedEntry.profile.username
+                            ? 'Saving...'
+                            : 'Mark as Paid'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {(selectedEntry.profile.payment_reference ||
+                    selectedEntry.profile.payment_receipt_url ||
+                    selectedEntry.profile.receipt_url ||
+                    selectedEntry.profile.payment_submitted_at) && (
+                    <div className="rounded-xl border border-[#1E1E1E] bg-[#121214] px-3 py-2.5 text-xs text-[#A1A1A1] flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span>
+                          Method:{' '}
+                          <b className="text-white uppercase">
+                            {String(selectedEntry.profile.payment_method || '-')}
+                          </b>{' '}
+                          · Ref:{' '}
+                          <b className="font-mono text-[#FFC21C]">
+                            {String(selectedEntry.profile.payment_reference || 'None')}
+                          </b>
+                        </span>
+                        {selectedEntry.profile.payment_submitted_at && (
+                          <span className="ml-2">
+                            · Submitted {formatDateTime(selectedEntry.profile.payment_submitted_at)}
+                          </span>
+                        )}
+                      </div>
+                      {(selectedEntry.profile.payment_receipt_url ||
+                        selectedEntry.profile.receipt_url) && (
+                        <a
+                          href={String(
+                            selectedEntry.profile.payment_receipt_url ||
+                              selectedEntry.profile.receipt_url
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ac-mini !inline-flex items-center"
+                        >
+                          View Receipt →
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 7-Item Onboarding Checklist */}
               <div className="rounded-2xl border border-[#2A2A2A] bg-[#0A0A0A] p-4">

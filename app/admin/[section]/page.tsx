@@ -353,6 +353,15 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
               return new XMLSerializer().serializeToString(clone)
             })()
           : `<img src="${qrSrc(profileUrl, 240)}" width="132" height="132" alt="QR" />`
+        const hasDelivery = Boolean(
+          p.delivery_name || p.delivery_phone || p.delivery_address || p.delivery_courier || p.delivery_note
+        )
+        const deliveryHtml = hasDelivery
+          ? `<div class="del">
+              <b>${esc(p.delivery_courier || 'Delivery')}</b>: ${esc(p.delivery_name || nameOf(p))} (${esc(p.delivery_phone || p.phone || '-')})<br/>
+              ${esc(p.delivery_address || '')}${p.delivery_note ? `<br/><i>Note: ${esc(p.delivery_note)}</i>` : ''}
+            </div>`
+          : ''
         return `
           <div class="card">
             <div class="qr">${svgMarkup}</div>
@@ -361,6 +370,7 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
               <div class="name">${esc(nameOf(p))}</div>
               <div class="user">@${esc(p.username)}</div>
               <div class="url">${esc(profileUrl)}</div>
+              ${deliveryHtml}
               <div class="status">${esc(getFulfillmentStatus(p).toUpperCase())}</div>
             </div>
           </div>
@@ -383,7 +393,8 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
   .code{font-size:12px;font-weight:700;letter-spacing:1.8px;color:#9a7b1e;margin-bottom:4px}
   .name{font-size:16px;font-weight:700;margin-bottom:2px}
   .user{font-size:12px;color:#333;margin-bottom:6px}
-  .url{font-size:10px;color:#666;word-break:break-all;margin-bottom:8px}
+  .url{font-size:10px;color:#666;word-break:break-all;margin-bottom:6px}
+  .del{font-size:10px;color:#222;line-height:1.35;margin-bottom:8px;padding-top:4px;border-top:1px dashed #ddd}
   .status{display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f4f4f5;color:#111}
   @media print{.btn{display:none}body{padding:12px}}
 </style></head><body>
@@ -470,6 +481,7 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
                 <th>Username</th>
                 <th>Profile URL</th>
                 <th>QR Code</th>
+                <th>Delivery Details</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -477,13 +489,13 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="text-center text-gray-500 !py-8">
+                  <td colSpan={8} className="text-center text-gray-500 !py-8">
                     Loading...
                   </td>
                 </tr>
               ) : printQueue.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center text-gray-500 !py-8">
+                  <td colSpan={8} className="text-center text-gray-500 !py-8">
                     <div className="space-y-3">
                       <p>
                         {basePrintQueue.length > 0 && hasActiveAdminFilters(pqFilters)
@@ -540,6 +552,66 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
                             fgColor="#050505"
                           />
                         </div>
+                      </td>
+                      <td>
+                        {p.delivery_name || p.delivery_phone || p.delivery_address || p.delivery_courier ? (
+                          <div className="space-y-1 max-w-[260px] text-[11px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-white">
+                                {p.delivery_name || nameOf(p)}
+                              </span>
+                              {p.delivery_courier && (
+                                <span className="rounded-full border border-[#D4AF37]/35 bg-[#D4AF37]/15 px-2 py-0.5 text-[9px] font-bold text-[#E8C766]">
+                                  {p.delivery_courier}
+                                </span>
+                              )}
+                            </div>
+                            {p.delivery_phone && (
+                              <p className="text-[#D4AF37] font-mono text-[11px]">{p.delivery_phone}</p>
+                            )}
+                            {p.delivery_address && (
+                              <p className="text-[#A1A1A1] leading-snug break-words">{p.delivery_address}</p>
+                            )}
+                            {p.delivery_note && (
+                              <p className="text-[10px] text-zinc-400 italic break-words">
+                                Note: {p.delivery_note}
+                              </p>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copy(
+                                  [
+                                    p.delivery_name ? `Receiver: ${p.delivery_name}` : '',
+                                    p.delivery_phone ? `Phone: ${p.delivery_phone}` : '',
+                                    p.delivery_courier ? `Courier: ${p.delivery_courier}` : '',
+                                    p.delivery_address ? `Address: ${p.delivery_address}` : '',
+                                    p.delivery_note ? `Note: ${p.delivery_note}` : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join('\n'),
+                                  toast
+                                )
+                              }
+                              className="ac-mini !text-[10px]"
+                            >
+                              <i className="fa-regular fa-copy mr-1" aria-hidden="true" />
+                              Copy shipping
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5 text-[11px] text-[#6B7280]">
+                            <p>No delivery details</p>
+                            {p.phone && <p className="text-[#A1A1A1]">{p.phone}</p>}
+                          </div>
+                        )}
+                        {(p.courier || p.tracking_number) && (
+                          <p className="mt-1 text-[10px] text-[#D4AF37]">
+                            <i className="fa-solid fa-truck mr-1 text-[9px]" aria-hidden="true" />
+                            {p.courier || 'Courier'}
+                            {p.tracking_number ? ` · ${p.tracking_number}` : ''}
+                          </p>
+                        )}
                       </td>
                       <td>
                         <span className={`ac-badge ac-ful-${ful} !cursor-default`}>
