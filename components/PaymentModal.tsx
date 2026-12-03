@@ -59,6 +59,7 @@ interface PaymentModalProps {
     courier?: string
     note?: string
   }
+  requireGoogleLogin?: boolean
   onClose: () => void
   onConfirm: (submission: PaymentSubmission) => Promise<void>
 }
@@ -116,6 +117,7 @@ export default function PaymentModal({
   username,
   initialPlanTier = 'card',
   initialDelivery,
+  requireGoogleLogin = false,
   onClose,
   onConfirm,
 }: PaymentModalProps) {
@@ -380,7 +382,9 @@ export default function PaymentModal({
                 Activate Your Profile
               </h2>
               <p className="mt-1 text-[13px] text-zinc-400">
-                Draft saved. Complete your one-time GCash / Maya payment to publish.
+                {requireGoogleLogin
+                  ? 'Choose your plan, complete GCash / Maya payment, then sign in with Google to save and submit.'
+                  : 'Draft saved. Complete your one-time GCash / Maya payment to publish.'}
               </p>
             </div>
             <button
@@ -927,6 +931,11 @@ export default function PaymentModal({
                 {error}
               </p>
             )}
+            {requireGoogleLogin && (
+              <p className="mb-2.5 text-center text-[11px] text-[#E8C766]">
+                Next: Sign in with Google to save your profile &amp; payment proof.
+              </p>
+            )}
             <button
               type="button"
               onClick={() => void handleSubmit()}
@@ -945,7 +954,12 @@ export default function PaymentModal({
                     className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-[#E8C766]"
                     aria-hidden="true"
                   />
-                  Submitting...
+                  {requireGoogleLogin ? 'Opening Google...' : 'Submitting...'}
+                </>
+              ) : requireGoogleLogin ? (
+                <>
+                  <i className="fa-brands fa-google" aria-hidden="true" />
+                  Log in with Google &amp; Submit
                 </>
               ) : (
                 'I Paid, Submit for Verification'

@@ -502,3 +502,168 @@ export async function submitDashboardPaymentAction(input: {
 
   return { ok: true, profile: saved as Record<string, any> }
 }
+
+/**
+ * Combined server action for the guest /create -> Google login -> submit flow.
+ * Saves the full profile + chosen plan + conditional 799 delivery details +
+ * payment proof together in one cookie-authenticated query (`id = auth.uid()`,
+ * `owner_id = auth.uid()`), honoring RLS without using the service role key.
+ */
+export async function submitCompleteProfileOrderAction(input: {
+  profile: Record<string, any>
+  planTier: 'digital' | 'card'
+  planAmount: 399 | 799
+  paymentMethod: 'gcash' | 'maya'
+  paymentReference: string
+  receiptUrl: string | null
+  delivery: {
+    name: string
+    phone: string
+    address: string
+    courier: string
+    note: string
+  } | null
+}): Promise<SubmitDashboardPaymentResult> {
+  const supabase = createClient()
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser()
+
+  if (userError || !user) {
+    const message = userError?.message || 'Auth session missing. Please sign in again.'
+    return {
+      ok: false,
+      authMissing: true,
+      error: message,
+      errorDetails: {
+        code: (userError as { code?: string } | null)?.code ?? 'AUTH_MISSING',
+        message,
+      },
+    }
+  }
+
+  const fixedUsername = String(input.profile?.username || '').trim().toLowerCase()
+  const fixedName = String(input.profile?.name || '').trim()
+
+  if (!fixedUsername || !fixedName) {
+    const message = 'Username and Name are required.'
+    return {
+      ok: false,
+      authMissing: false,
+      error: message,
+      errorDetails: { code: 'VALIDATION', message },
+    }
+  }
+  if (!/^[a-z0-9_-]+$/.test(fixedUsername)) {
+    const message = 'Username can only use letters, numbers, hyphens, and underscores.'
+    return {
+      ok: false,
+      authMissing: false,
+      error: message,
+      errorDetails: { code: 'VALIDATION', message },
+    }
+  }
+
+  const cleanRef = String(input.paymentReference || '').trim()
+  if (!cleanRef) {
+    const message = 'Payment reference number is required.'
+    return {
+      ok: false,
+      authMissing: false,
+      error: message,
+      errorDetails: { code: 'VALIDATION', message },
+    }
+  }
+
+  const rest: Record<string, any> = { ...(input.profile || {}) }
+  for (const key of PROTECTED_KEYS) {
+    delete rest[key]
+  }
+
+  const { data: existingRows } = await supabase
+    .from('profiles')
+    .select('id, owner_id')
+    .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
+    .limit(1)
+  const existingRow = existingRows?.[0] as { id: string; owner_id?: string | null } | undefined
+
+  const combinedPayload: Record<string, any> = {
+    ...rest,
+    username: fixedUsername,
+    owner_id: existingRow?.owner_id || user.id,
+    role: 'professional',
+    package: input.planTier,
+    plan_tier: input.planTier,
+    plan_amount: input.planAmount,
+    payment_method: input.paymentMethod,
+    payment_reference: cleanRef,
+    payment_submitted_at: new Date().toISOString(),
+    payment_status: 'pending',
+    payment_note: null,
+    is_active: false,
+    is_demo: false,
+    fulfillment: 'pending',
+  }
+
+  if (input.receiptUrl) {
+    combinedPayload.payment_receipt_url = input.receiptUrl
+    combinedPayload.receipt_url = input.receiptUrl
+  }
+  if (input.planTier === 'card' && input.delivery) {
+    combinedPayload.delivery_name = input.delivery.name
+    combinedPayload.delivery_phone = input.delivery.phone
+    combinedPayload.delivery_address = input.delivery.address
+    combinedPayload.delivery_courier = input.delivery.courier
+    combinedPayload.delivery_note = input.delivery.note || null
+  }
+
+  const runWrite = async (payload: Record<string, any>) => {
+    if (existingRow?.id) {
+      return supabase
+        .from('profiles')
+        .update(payload)
+        .eq('id', existingRow.id)
+        .select('*')
+        .single()
+    }
+    return supabase
+      .from('profiles')
+      .insert({
+        ...payload,
+        id: user.id,
+        owner_id: user.id,
+      })
+      .select('*')
+      .single()
+  }
+
+  let { data: saved, error: dbError } = await runWrite(combinedPayload)
+  if (dbError && /plan_amount/i.test(dbError.message || '')) {
+    const { plan_amount: _omit, ...withoutAmount } = combinedPayload
+    const retry = await runWrite(withoutAmount)
+    saved = retry.data
+    dbError = retry.error
+  }
+
+  if (dbError || !saved) {
+    if (dbError) {
+      console.error('[submitCompleteProfileOrderAction] failed:', dbError)
+    }
+    const friendlyMessage =
+      dbError && /delivery_(name|phone|address|courier|note)/i.test(dbError.message || '')
+        ? 'Run supabase-payment-verification.sql in Supabase SQL Editor first to save delivery details.'
+        : dbError?.message || 'Database save failed. Please try again.'
+
+    return {
+      ok: false,
+      authMissing: false,
+      error: friendlyMessage,
+      errorDetails: dbError
+        ? toErrorInfo(dbError)
+        : { code: 'EMPTY_RESULT', message: friendlyMessage },
+    }
+  }
+
+  return { ok: true, profile: saved as Record<string, any> }
+}

@@ -226,7 +226,7 @@ export default function Pricing({ contactEmail = 'tapvinci@yahoo.com' }: { conta
       localStorage.setItem('selected_package', pkg)
       localStorage.setItem('selected_price', price)
     } catch {}
-    router.push(`/dashboard?package=${pkg}&price=${price}&new=true`)
+    router.push(`/create?package=${pkg}&price=${price}&new=true`)
   }
 
   const digitalCard = (

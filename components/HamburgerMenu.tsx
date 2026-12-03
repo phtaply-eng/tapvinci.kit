@@ -240,7 +240,7 @@ export default function HamburgerMenu() {
             ) : (
               <>
                 <Link
-                  href="/dashboard"
+                  href="/create"
                   className="menu-btn menu-btn-gold menu-anim"
                   onClick={close}
                   style={{ ['--i' as any]: 6, borderRadius: '24px' }}

@@ -1,0 +1,44 @@
+import { redirect } from 'next/navigation'
+import { createClient } from '@/lib/supabase-server'
+import type { PlanTier } from '@/components/PaymentModal'
+import CreateProfileClient from './CreateProfileClient'
+
+export const dynamic = 'force-dynamic'
+
+type CreatePageProps = {
+  searchParams: { [key: string]: string | string[] | undefined }
+}
+
+export default async function CreatePage({ searchParams }: CreatePageProps) {
+  const pkgParam =
+    typeof searchParams.package === 'string'
+      ? searchParams.package.trim().toLowerCase()
+      : ''
+  const initialPlanTier: PlanTier =
+    pkgParam === 'digital' || pkgParam === 'digital_only' ? 'digital' : 'card'
+  const isCompleting = searchParams.complete === '1'
+
+  const supabase = createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  // Logged-in users opening Create Profile normally stay in the Edit Dashboard flow.
+  // Only `/create?complete=1` stays on /create so it can submit the guest localStorage order.
+  if (user && !isCompleting) {
+    const qs = new URLSearchParams()
+    if (typeof searchParams.package === 'string' && searchParams.package) {
+      qs.set('package', searchParams.package)
+    }
+    const suffix = qs.toString()
+    redirect(suffix ? `/dashboard?${suffix}` : '/dashboard')
+  }
+
+  return (
+    <CreateProfileClient
+      initialPlanTier={initialPlanTier}
+      isAuthenticated={Boolean(user)}
+      autoComplete={Boolean(user && isCompleting)}
+    />
+  )
+}

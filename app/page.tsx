@@ -59,7 +59,7 @@ export default function Home() {
             </h1>
             <p className="tv-hero-sub tv-in" style={{ ['--d' as string]: '.4s' }}></p>
             <div className="tv-hero-actions tv-in" style={{ ['--d' as string]: '.52s' }}>
-              <Link href="/dashboard" className="tv-btn tv-btn-gold">Create a Profile</Link>
+              <Link href="/create" className="tv-btn tv-btn-gold">Create a Profile</Link>
               <Link href="/shuashushu" className="tv-btn tv-btn-glass">View Demo</Link>
             </div>
             <p className="tv-tagline tv-in" style={{ ['--d' as string]: '.66s' }}>A NEW STANDARD OF INTRODUCTION • MADE TO CONNECT • PHILIPPINES 2026</p>

@@ -110,7 +110,7 @@ export async function GET(request: Request) {
         }
       }
 
-      if (!handledClaimRoute) {
+      if (!handledClaimRoute && !next.startsWith('/create')) {
         try {
           const user = data?.user ?? (await supabase.auth.getUser()).data.user
           if (user) {

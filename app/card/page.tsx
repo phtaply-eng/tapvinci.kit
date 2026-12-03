@@ -6,5 +6,5 @@ import { redirect } from 'next/navigation'
  * links and printed QR codes still work.
  */
 export default function StudentCardCheckoutRedirect() {
-  redirect('/dashboard?package=card_digital&price=799&new=true')
+  redirect('/create?package=card_digital&price=799&new=true')
 }
