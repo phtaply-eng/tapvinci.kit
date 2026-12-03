@@ -4,19 +4,34 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 
+function safeReturnTo(raw: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return null;
+  }
+  return trimmed;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [myUsername, setMyUsername] = useState<string | null>(null);
+  const [returnTo, setReturnTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    const message = new URLSearchParams(window.location.search).get("message");
+    const params = new URLSearchParams(window.location.search);
+    const message = params.get("message");
     if (message === "session_expired") {
       setNotice("Your session expired after 20 minutes. Please sign in again.");
+    }
+    const safeNext = safeReturnTo(params.get("returnTo"));
+    if (safeNext) {
+      setReturnTo(safeNext);
     }
   }, []);
 
@@ -64,10 +79,11 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     const supabase = createClient();
+    const nextPath = returnTo || "/dashboard";
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/login`,
+        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
       },
     });
     if (error) {
@@ -86,7 +102,9 @@ export default function LoginPage() {
   };
 
   const handleContinue = () => {
-    if (myUsername) {
+    if (returnTo) {
+      router.push(returnTo);
+    } else if (myUsername) {
       router.push(`/dashboard?edit=${myUsername}`);
     } else {
       router.push("/dashboard");

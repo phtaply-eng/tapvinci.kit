@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { claimCardForVerifiedUser } from '@/lib/claim-card'
+import { ensureUserProfileExists } from '@/lib/ensure-profile'
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
@@ -13,34 +14,67 @@ export async function GET(request: Request) {
     searchParams.get('next') ?? cookieStore.get('auth_next')?.value
   )
 
+  const forwardedHost = request.headers.get('x-forwarded-host')
+  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
+  const isLocalEnv = process.env.NODE_ENV === 'development'
+  const baseUrl =
+    isLocalEnv || !forwardedHost ? origin : `${forwardedProto}://${forwardedHost}`
+
   if (code) {
+    const pendingCookies: { name: string; value: string; options: CookieOptions }[] = []
+    const pendingHeaders: Record<string, string> = {}
+
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       {
         cookies: {
-          get(name: string) { return cookieStore.get(name)?.value },
-          set(name: string, value: string, options: CookieOptions) { cookieStore.set({ name, value, ...options }) },
-          remove(name: string, options: CookieOptions) { cookieStore.set({ name, value: '', ...options }) },
+          getAll() {
+            return cookieStore.getAll()
+          },
+          setAll(cookiesToSet, headers) {
+            for (const entry of cookiesToSet) {
+              pendingCookies.push(entry)
+              try {
+                cookieStore.set(entry.name, entry.value, entry.options)
+              } catch {
+                // Cookie will still be applied to the NextResponse.redirect response below.
+              }
+            }
+            if (headers) {
+              Object.assign(pendingHeaders, headers)
+            }
+          },
         },
       }
     )
 
+    const redirectWithCookies = (target: string | URL) => {
+      const res = NextResponse.redirect(target)
+      for (const { name, value, options } of pendingCookies) {
+        res.cookies.set(name, value, {
+          ...options,
+          path: options?.path ?? '/',
+        })
+      }
+      // Clear the legacy cookie now that we've used it
+      res.cookies.set('auth_next', '', { maxAge: 0, path: '/' })
+      for (const [key, value] of Object.entries(pendingHeaders)) {
+        res.headers.set(key, value)
+      }
+      return res
+    }
+
     const { data, error } = await supabase.auth.exchangeCodeForSession(code)
 
     if (!error) {
-      // Clear the legacy cookie now that we've used it
-      cookieStore.set('auth_next', '', { maxAge: 0 })
-
-      const forwardedHost = request.headers.get('x-forwarded-host')
-      const isLocalEnv = process.env.NODE_ENV === 'development'
-      const baseUrl =
-        isLocalEnv || !forwardedHost ? origin : `https://${forwardedHost}`
-
       const claimMatch = /^\/c\/([A-Za-z0-9_-]+)(?:\?(.*))?$/i.exec(next)
+      let handledClaimRoute = false
+
       if (claimMatch) {
         const nextQuery = new URLSearchParams(claimMatch[2] || '')
         if (nextQuery.get('claim') === '1') {
+          handledClaimRoute = true
           const cardCode = decodeURIComponent(claimMatch[1]).trim().toUpperCase()
           const user = data?.user ?? (await supabase.auth.getUser()).data.user
 
@@ -59,10 +93,10 @@ export async function GET(request: Request) {
                 const dashPath = claimed.username
                   ? `/dashboard?edit=${encodeURIComponent(claimed.username)}`
                   : '/dashboard'
-                return NextResponse.redirect(new URL(dashPath, baseUrl))
+                return redirectWithCookies(new URL(dashPath, baseUrl))
               }
               if (claimed.code === 'already_claimed') {
-                return NextResponse.redirect(
+                return redirectWithCookies(
                   new URL(`/c/${encodeURIComponent(cardCode)}?msg=already_claimed`, baseUrl)
                 )
               }
@@ -70,17 +104,28 @@ export async function GET(request: Request) {
               const dashPath = cardStatus.username
                 ? `/dashboard?edit=${encodeURIComponent(cardStatus.username)}`
                 : '/dashboard'
-              return NextResponse.redirect(new URL(dashPath, baseUrl))
+              return redirectWithCookies(new URL(dashPath, baseUrl))
             }
           }
         }
       }
 
-      return NextResponse.redirect(new URL(next, baseUrl))
+      if (!handledClaimRoute) {
+        try {
+          const user = data?.user ?? (await supabase.auth.getUser()).data.user
+          if (user) {
+            await ensureUserProfileExists(supabase, user)
+          }
+        } catch (bootstrapError) {
+          console.error('[auth/callback] ensureUserProfileExists failed:', bootstrapError)
+        }
+      }
+
+      return redirectWithCookies(new URL(next, baseUrl))
     }
   }
 
-  return NextResponse.redirect(`${origin}/?error=auth-failed`)
+  return NextResponse.redirect(`${baseUrl}/?error=auth-failed`)
 }
 
 /**

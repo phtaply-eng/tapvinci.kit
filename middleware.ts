@@ -2,9 +2,6 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { ADMIN_COOKIE_NAME, verifyAdminSessionToken } from '@/lib/admin-session'
 
-// Dashboard auth is OFF unless explicitly enabled with ENFORCE_DASHBOARD_AUTH=true.
-const AUTH_ENFORCED = process.env.ENFORCE_DASHBOARD_AUTH === 'true'
-
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request })
 
@@ -62,14 +59,14 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // 4. Only apply the dashboard protection IF the env variable is true
-  // AND the user is trying to access the dashboard.
-  if (AUTH_ENFORCED && pathname.startsWith('/dashboard')) {
+  // 4. Require an authenticated Supabase session for /dashboard and /dashboard/*.
+  if (pathname === '/dashboard' || pathname.startsWith('/dashboard/')) {
     if (error || !data.user) {
+      const returnTo = `${pathname}${request.nextUrl.search}`
       const redirectUrl = request.nextUrl.clone()
-      redirectUrl.pathname = '/'
+      redirectUrl.pathname = '/login'
       redirectUrl.search = ''
-      redirectUrl.searchParams.set('auth_required', '1')
+      redirectUrl.searchParams.set('returnTo', returnTo)
       return NextResponse.redirect(redirectUrl)
     }
   }

@@ -1,0 +1,504 @@
+'use server'
+
+import { createClient } from '@/lib/supabase-server'
+import { createSupabaseAdmin } from '@/lib/supabase-admin'
+import { isDemoProfile } from '@/lib/admin-helpers'
+
+export type SupabaseErrorInfo = {
+  code?: string | null
+  message: string
+  details?: string | null
+  hint?: string | null
+}
+
+type CardCheckResult = {
+  hasCard: boolean
+  cardCode: string | null
+  profileId: string | null
+}
+
+const PROTECTED_KEYS = [
+  'id',
+  'created_at',
+  'updated_at',
+  'views',
+  'receipt_url',
+  'payment_status',
+  'payment_reference',
+  'payment_receipt_url',
+  'payment_submitted_at',
+  'payment_note',
+  'is_active',
+  'is_admin',
+  'is_demo',
+  'paid_at',
+  'fulfillment',
+  'fulfilled_at',
+  'courier',
+  'tracking_number',
+  'card_code',
+  'delivery_name',
+  'delivery_phone',
+  'delivery_address',
+  'delivery_courier',
+  'delivery_note',
+  'deactivated_at',
+  'package',
+  'plan_tier',
+  'plan_amount',
+  'payment_method',
+  'owner_id',
+  'claimed_by',
+  'role',
+  'tier',
+  'taps',
+  'streak',
+  'tap_count',
+  'streak_count',
+  'last_tap_date',
+] as const
+
+async function findLinkedCardReadOnly(
+  userId: string,
+  ownedProfileId?: string | null
+): Promise<CardCheckResult> {
+  try {
+    const admin = createSupabaseAdmin()
+    const { data: directCards } = await admin
+      .from('cards')
+      .select('card_code, profile_id')
+      .or(`claimed_by.eq.${userId},profile_id.eq.${userId}`)
+      .order('created_at', { ascending: false })
+      .limit(1)
+
+    if (directCards && directCards.length > 0) {
+      return {
+        hasCard: true,
+        cardCode: directCards[0].card_code ?? null,
+        profileId: directCards[0].profile_id ?? null,
+      }
+    }
+
+    const cleanProfileId = typeof ownedProfileId === 'string' ? ownedProfileId.trim() : ''
+    if (cleanProfileId && cleanProfileId !== userId) {
+      const { data: byProfileCards } = await admin
+        .from('cards')
+        .select('card_code, profile_id')
+        .eq('profile_id', cleanProfileId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+
+      if (byProfileCards && byProfileCards.length > 0) {
+        return {
+          hasCard: true,
+          cardCode: byProfileCards[0].card_code ?? null,
+          profileId: byProfileCards[0].profile_id ?? null,
+        }
+      }
+    }
+  } catch (error) {
+    console.error('[dashboard actions] read-only cards lookup failed:', error)
+  }
+  return { hasCard: false, cardCode: null, profileId: null }
+}
+
+function toErrorInfo(error: {
+  code?: string | null
+  message?: string | null
+  details?: string | null
+  hint?: string | null
+}): SupabaseErrorInfo {
+  return {
+    code: error.code ?? null,
+    message: error.message || 'Database error',
+    details: error.details ?? null,
+    hint: error.hint ?? null,
+  }
+}
+
+export type SaveDashboardProfileResult =
+  | {
+      ok: true
+      profile: Record<string, any>
+      hasPhysicalCard: boolean
+      linkedCardCode: string | null
+      isDemoOrAdmin: boolean
+      isPaid: boolean
+      isPending: boolean
+    }
+  | {
+      ok: false
+      authMissing: boolean
+      error: string
+      errorDetails: SupabaseErrorInfo
+    }
+
+export async function saveDashboardProfileAction(input: {
+  profile: Record<string, any>
+  targetProfileId?: string | null
+  initialPlanTier: 'digital' | 'card'
+}): Promise<SaveDashboardProfileResult> {
+  const supabase = createClient()
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser()
+
+  if (userError || !user) {
+    const message = userError?.message || 'Auth session missing. Please sign in again.'
+    return {
+      ok: false,
+      authMissing: true,
+      error: message,
+      errorDetails: {
+        code: (userError as { code?: string } | null)?.code ?? 'AUTH_MISSING',
+        message,
+      },
+    }
+  }
+
+  const fixedUsername = String(input.profile?.username || '').trim().toLowerCase()
+  const fixedName = String(input.profile?.name || '').trim()
+
+  if (!fixedUsername || !fixedName) {
+    const message = 'Username and Name are required.'
+    return {
+      ok: false,
+      authMissing: false,
+      error: message,
+      errorDetails: { code: 'VALIDATION', message },
+    }
+  }
+  if (!/^[a-z0-9_-]+$/.test(fixedUsername)) {
+    const message = 'Username can only use letters, numbers, hyphens, and underscores.'
+    return {
+      ok: false,
+      authMissing: false,
+      error: message,
+      errorDetails: { code: 'VALIDATION', message },
+    }
+  }
+
+  const rest: Record<string, any> = { ...(input.profile || {}) }
+  for (const key of PROTECTED_KEYS) {
+    delete rest[key]
+  }
+
+  // Resolve target row safely through the cookie-authenticated client.
+  let existingRow: Record<string, any> | null = null
+  const requestedId = typeof input.targetProfileId === 'string' ? input.targetProfileId.trim() : ''
+
+  if (requestedId) {
+    const { data: candidate } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', requestedId)
+      .maybeSingle()
+
+    if (candidate) {
+      if (candidate.id === user.id || candidate.owner_id === user.id) {
+        existingRow = candidate as Record<string, any>
+      } else {
+        // Allow admins editing another profile via ?edit= when signed in as admin.
+        const { data: myAdminRows } = await supabase
+          .from('profiles')
+          .select('id, is_admin, role')
+          .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
+          .limit(1)
+        const myRow = myAdminRows?.[0]
+        if (myRow?.is_admin === true || String(myRow?.role || '').toLowerCase() === 'admin') {
+          existingRow = candidate as Record<string, any>
+        }
+      }
+    }
+  }
+
+  if (!existingRow) {
+    const { data: ownedRows } = await supabase
+      .from('profiles')
+      .select('*')
+      .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
+      .limit(1)
+    if (ownedRows && ownedRows.length > 0) {
+      existingRow = ownedRows[0] as Record<string, any>
+    }
+  }
+
+  const targetProfileId = existingRow ? String(existingRow.id) : ''
+
+  const authorativeSource = existingRow || input.profile || {}
+  const isAdminAccount =
+    authorativeSource.is_admin === true ||
+    String(authorativeSource.role || '').trim().toLowerCase() === 'admin'
+  const isDemoOrAdmin = isDemoProfile(authorativeSource as any) || isAdminAccount
+
+  let linkedCardCode: string | null =
+    String(input.profile?.card_code || existingRow?.card_code || '').trim() || null
+  let profileHasCard = Boolean(linkedCardCode)
+
+  if (!profileHasCard) {
+    const cardCheck = await findLinkedCardReadOnly(user.id, targetProfileId || null)
+    if (cardCheck.hasCard) {
+      profileHasCard = true
+      linkedCardCode = cardCheck.cardCode || 'LINKED'
+    }
+  }
+
+  const rawPayStatus = String(
+    existingRow?.payment_status ?? input.profile?.payment_status ?? ''
+  )
+    .trim()
+    .toLowerCase()
+  const isPaid = profileHasCard || rawPayStatus === 'paid'
+  const isPending = !isDemoOrAdmin && !profileHasCard && rawPayStatus === 'pending'
+
+  const nowIso = new Date().toISOString()
+
+  try {
+    let savedData: Record<string, any> | null = null
+
+    if (targetProfileId) {
+      const updatePayload: Record<string, any> = {
+        ...rest,
+        owner_id: existingRow?.owner_id || user.id,
+        username: fixedUsername,
+      }
+      if (profileHasCard) {
+        updatePayload.payment_status = 'paid'
+        updatePayload.is_active = true
+        updatePayload.payment_note = null
+        updatePayload.paid_at = existingRow?.paid_at || nowIso
+      }
+
+      let { data, error } = await supabase
+        .from('profiles')
+        .update(updatePayload)
+        .eq('id', targetProfileId)
+        .select('*')
+        .single()
+
+      if (error && profileHasCard && /payment_note/i.test(error.message || '')) {
+        const { payment_note: _omitNote, ...withoutNote } = updatePayload
+        const retry = await supabase
+          .from('profiles')
+          .update(withoutNote)
+          .eq('id', targetProfileId)
+          .select('*')
+          .single()
+        data = retry.data
+        error = retry.error
+      }
+
+      if (error) {
+        console.error('[saveDashboardProfileAction] UPDATE failed:', error)
+        return {
+          ok: false,
+          authMissing: false,
+          error: error.message || 'Could not save profile.',
+          errorDetails: toErrorInfo(error),
+        }
+      }
+      savedData = data as Record<string, any>
+    } else {
+      const insertPayload: Record<string, any> = {
+        ...rest,
+        id: user.id,
+        owner_id: user.id,
+        username: fixedUsername,
+        role: 'professional',
+        is_active: isDemoOrAdmin || profileHasCard,
+        payment_status: isDemoOrAdmin || profileHasCard ? 'paid' : 'unpaid',
+        package: profileHasCard ? 'card' : input.initialPlanTier,
+        plan_tier: profileHasCard ? 'card' : input.initialPlanTier,
+        fulfillment: profileHasCard ? 'completed' : 'pending',
+      }
+      if (profileHasCard) {
+        insertPayload.paid_at = nowIso
+      }
+
+      const { data, error } = await supabase
+        .from('profiles')
+        .insert(insertPayload)
+        .select('*')
+        .single()
+
+      if (error) {
+        console.error('[saveDashboardProfileAction] INSERT failed:', error)
+        return {
+          ok: false,
+          authMissing: false,
+          error: error.message || 'Could not save profile.',
+          errorDetails: toErrorInfo(error),
+        }
+      }
+      savedData = data as Record<string, any>
+    }
+
+    if (!savedData) {
+      return {
+        ok: false,
+        authMissing: false,
+        error: 'The database did not return the saved profile.',
+        errorDetails: { code: 'EMPTY_RESULT', message: 'The database did not return the saved profile.' },
+      }
+    }
+
+    return {
+      ok: true,
+      profile: savedData,
+      hasPhysicalCard: profileHasCard,
+      linkedCardCode,
+      isDemoOrAdmin,
+      isPaid,
+      isPending,
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not save profile.'
+    console.error('[saveDashboardProfileAction] unexpected error:', error)
+    return {
+      ok: false,
+      authMissing: false,
+      error: message,
+      errorDetails: { code: 'UNEXPECTED', message },
+    }
+  }
+}
+
+export type SubmitDashboardPaymentResult =
+  | { ok: true; profile: Record<string, any> }
+  | {
+      ok: false
+      authMissing: boolean
+      error: string
+      errorDetails: SupabaseErrorInfo
+    }
+
+export async function submitDashboardPaymentAction(input: {
+  profileId?: string | null
+  username: string
+  planTier: 'digital' | 'card'
+  planAmount: 399 | 799
+  paymentMethod: 'gcash' | 'maya'
+  paymentReference: string
+  receiptUrl: string | null
+  delivery: {
+    name: string
+    phone: string
+    address: string
+    courier: string
+    note: string
+  } | null
+  demoCode?: string
+}): Promise<SubmitDashboardPaymentResult> {
+  const supabase = createClient()
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser()
+
+  if (userError || !user) {
+    const message = userError?.message || 'Auth session missing. Please sign in again.'
+    return {
+      ok: false,
+      authMissing: true,
+      error: message,
+      errorDetails: {
+        code: (userError as { code?: string } | null)?.code ?? 'AUTH_MISSING',
+        message,
+      },
+    }
+  }
+
+  const fixedUsername = String(input.username || '').trim().toLowerCase()
+  const cleanDemo = String(input.demoCode || '').trim()
+  const isDemoAccount =
+    cleanDemo !== '' && cleanDemo === process.env.NEXT_PUBLIC_DEMO_SECRET_CODE
+
+  const paymentPatch: Record<string, any> = {
+    username: fixedUsername,
+    role: 'professional',
+    package: input.planTier,
+    plan_tier: input.planTier,
+    plan_amount: input.planAmount,
+    payment_method: input.paymentMethod,
+    payment_reference: input.paymentReference,
+    payment_submitted_at: new Date().toISOString(),
+    payment_status: 'pending',
+    payment_note: null,
+    is_active: false,
+    is_demo: isDemoAccount,
+    fulfillment: 'pending',
+  }
+
+  if (input.planTier === 'card' && input.delivery) {
+    paymentPatch.delivery_name = input.delivery.name
+    paymentPatch.delivery_phone = input.delivery.phone
+    paymentPatch.delivery_address = input.delivery.address
+    paymentPatch.delivery_courier = input.delivery.courier
+    paymentPatch.delivery_note = input.delivery.note || null
+  }
+  if (input.receiptUrl) {
+    paymentPatch.payment_receipt_url = input.receiptUrl
+    paymentPatch.receipt_url = input.receiptUrl
+  }
+
+  let targetId = typeof input.profileId === 'string' ? input.profileId.trim() : ''
+  if (!targetId) {
+    const { data: ownedRows } = await supabase
+      .from('profiles')
+      .select('id')
+      .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
+      .limit(1)
+    targetId = String(ownedRows?.[0]?.id || user.id)
+  }
+
+  const runSave = async (payload: Record<string, any>) => {
+    if (targetId) {
+      const { data, error } = await supabase
+        .from('profiles')
+        .update(payload)
+        .eq('id', targetId)
+        .select('*')
+        .maybeSingle()
+      if (!error && data) return { data, error: null }
+      if (error && !/plan_amount/i.test(error.message)) return { data: null, error }
+    }
+    return supabase
+      .from('profiles')
+      .upsert(
+        { ...payload, id: targetId || user.id, owner_id: user.id },
+        { onConflict: 'username' }
+      )
+      .select('*')
+      .single()
+  }
+
+  let { data: saved, error: dbError } = await runSave(paymentPatch)
+  if (dbError && /plan_amount/i.test(dbError.message || '')) {
+    const { plan_amount: _omit, ...withoutAmount } = paymentPatch
+    const retry = await runSave(withoutAmount)
+    saved = retry.data
+    dbError = retry.error
+  }
+
+  if (dbError || !saved) {
+    if (dbError) {
+      console.error('[submitDashboardPaymentAction] failed:', dbError)
+    }
+    const friendlyMessage =
+      dbError && /delivery_(name|phone|address|courier|note)/i.test(dbError.message || '')
+        ? 'Run supabase-payment-verification.sql in Supabase SQL Editor first to save delivery details.'
+        : dbError?.message || 'Database save failed. Please try again.'
+
+    return {
+      ok: false,
+      authMissing: false,
+      error: friendlyMessage,
+      errorDetails: dbError
+        ? toErrorInfo(dbError)
+        : { code: 'EMPTY_RESULT', message: friendlyMessage },
+    }
+  }
+
+  return { ok: true, profile: saved as Record<string, any> }
+}
