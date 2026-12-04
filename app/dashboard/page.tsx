@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase-server'
-import { createSupabaseAdmin } from '@/lib/supabase-admin'
 import { ensureUserProfileExists } from '@/lib/ensure-profile'
+import { findLinkedPhysicalCard } from '@/lib/claim-card'
 import type { PlanTier } from '@/components/PaymentModal'
 import DashboardClient from './DashboardClient'
 
@@ -45,24 +45,16 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
 
   const editParam =
     typeof searchParams.edit === 'string' ? searchParams.edit.trim().toLowerCase() : ''
+  const claimedParam =
+    typeof searchParams.claimed === 'string' ? searchParams.claimed.trim().toUpperCase() : ''
   const showDemoCode = searchParams.admin === 'true'
 
-  // Check linked physical NFC card server-side (read-only lookup).
-  let linkedCard: { card_code: string | null; profile_id: string | null } | null = null
-  try {
-    const admin = createSupabaseAdmin()
-    const { data: cards } = await admin
-      .from('cards')
-      .select('card_code, profile_id')
-      .or(`claimed_by.eq.${user.id},profile_id.eq.${user.id}`)
-      .order('created_at', { ascending: false })
-      .limit(1)
-    if (cards && cards.length > 0) {
-      linkedCard = cards[0]
-    }
-  } catch (err) {
-    console.error('[DashboardPage] read-only cards lookup failed:', err)
-  }
+  // Check linked physical NFC card server-side across cards table + claimed param.
+  let linkedCard = await findLinkedPhysicalCard({
+    supabase,
+    userId: user.id,
+    cardCode: claimedParam || null,
+  })
 
   let resolvedProfile: Record<string, any> | null = null
 
@@ -99,11 +91,11 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
 
     if (ownedRows && ownedRows.length > 0) {
       resolvedProfile = ownedRows[0] as Record<string, any>
-    } else if (linkedCard?.profile_id) {
+    } else if (linkedCard?.profileId) {
       const { data: byCardProfile } = await supabase
         .from('profiles')
         .select('*')
-        .eq('id', linkedCard.profile_id)
+        .eq('id', linkedCard.profileId)
         .maybeSingle()
       if (byCardProfile) {
         resolvedProfile = byCardProfile as Record<string, any>
@@ -112,7 +104,9 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   }
 
   let bootstrapError: Record<string, any> | null = null
-  const hasCardInitially = Boolean(linkedCard || String(resolvedProfile?.card_code || '').trim())
+  const hasCardInitially = Boolean(
+    linkedCard.hasCard || String(resolvedProfile?.card_code || '').trim()
+  )
 
   if (!resolvedProfile) {
     const ensured = await ensureUserProfileExists(supabase, user, {
@@ -136,24 +130,41 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     }
   }
 
-  if (!linkedCard && resolvedProfile?.id) {
-    try {
-      const admin = createSupabaseAdmin()
-      const { data: byProfileCards } = await admin
-        .from('cards')
-        .select('card_code, profile_id')
-        .eq('profile_id', resolvedProfile.id)
-        .order('created_at', { ascending: false })
-        .limit(1)
-      if (byProfileCards && byProfileCards.length > 0) {
-        linkedCard = byProfileCards[0]
-      }
-    } catch {}
+  if (!linkedCard.hasCard && resolvedProfile?.id) {
+    linkedCard = await findLinkedPhysicalCard({
+      supabase,
+      userId: user.id,
+      profileId: String(resolvedProfile.id),
+      cardCode: String(resolvedProfile.card_code || '').trim() || claimedParam || null,
+    })
+  }
+
+  // Ensure a physical-card profile stays paid + active on load.
+  if (
+    resolvedProfile?.id &&
+    (linkedCard.hasCard || String(resolvedProfile.card_code || '').trim()) &&
+    (resolvedProfile.id === user.id || resolvedProfile.owner_id === user.id) &&
+    (String(resolvedProfile.payment_status || '').toLowerCase() !== 'paid' ||
+      resolvedProfile.is_active === false)
+  ) {
+    const { data: syncedRow } = await supabase
+      .from('profiles')
+      .update({
+        payment_status: 'paid',
+        is_active: true,
+        paid_at: resolvedProfile.paid_at || new Date().toISOString(),
+      })
+      .eq('id', resolvedProfile.id)
+      .select('*')
+      .maybeSingle()
+    if (syncedRow) {
+      resolvedProfile = syncedRow as Record<string, any>
+    }
   }
 
   const initialLinkedCardCode =
-    String(resolvedProfile?.card_code || linkedCard?.card_code || '').trim() ||
-    (linkedCard ? 'LINKED' : null)
+    String(resolvedProfile?.card_code || linkedCard.cardCode || claimedParam || '').trim() ||
+    (linkedCard.hasCard ? 'LINKED' : null)
 
   return (
     <DashboardClient

@@ -1,20 +1,14 @@
 'use server'
 
 import { createClient } from '@/lib/supabase-server'
-import { createSupabaseAdmin } from '@/lib/supabase-admin'
 import { isDemoProfile } from '@/lib/admin-helpers'
+import { findLinkedPhysicalCard } from '@/lib/claim-card'
 
 export type SupabaseErrorInfo = {
   code?: string | null
   message: string
   details?: string | null
   hint?: string | null
-}
-
-type CardCheckResult = {
-  hasCard: boolean
-  cardCode: string | null
-  profileId: string | null
 }
 
 const PROTECTED_KEYS = [
@@ -58,50 +52,6 @@ const PROTECTED_KEYS = [
   'last_tap_date',
 ] as const
 
-async function findLinkedCardReadOnly(
-  userId: string,
-  ownedProfileId?: string | null
-): Promise<CardCheckResult> {
-  try {
-    const admin = createSupabaseAdmin()
-    const { data: directCards } = await admin
-      .from('cards')
-      .select('card_code, profile_id')
-      .or(`claimed_by.eq.${userId},profile_id.eq.${userId}`)
-      .order('created_at', { ascending: false })
-      .limit(1)
-
-    if (directCards && directCards.length > 0) {
-      return {
-        hasCard: true,
-        cardCode: directCards[0].card_code ?? null,
-        profileId: directCards[0].profile_id ?? null,
-      }
-    }
-
-    const cleanProfileId = typeof ownedProfileId === 'string' ? ownedProfileId.trim() : ''
-    if (cleanProfileId && cleanProfileId !== userId) {
-      const { data: byProfileCards } = await admin
-        .from('cards')
-        .select('card_code, profile_id')
-        .eq('profile_id', cleanProfileId)
-        .order('created_at', { ascending: false })
-        .limit(1)
-
-      if (byProfileCards && byProfileCards.length > 0) {
-        return {
-          hasCard: true,
-          cardCode: byProfileCards[0].card_code ?? null,
-          profileId: byProfileCards[0].profile_id ?? null,
-        }
-      }
-    }
-  } catch (error) {
-    console.error('[dashboard actions] read-only cards lookup failed:', error)
-  }
-  return { hasCard: false, cardCode: null, profileId: null }
-}
-
 function toErrorInfo(error: {
   code?: string | null
   message?: string | null
@@ -137,6 +87,7 @@ export async function saveDashboardProfileAction(input: {
   profile: Record<string, any>
   targetProfileId?: string | null
   initialPlanTier: 'digital' | 'card'
+  claimedCardCode?: string | null
 }): Promise<SaveDashboardProfileResult> {
   const supabase = createClient()
   const {
@@ -232,17 +183,18 @@ export async function saveDashboardProfileAction(input: {
     String(authorativeSource.role || '').trim().toLowerCase() === 'admin'
   const isDemoOrAdmin = isDemoProfile(authorativeSource as any) || isAdminAccount
 
-  let linkedCardCode: string | null =
-    String(input.profile?.card_code || existingRow?.card_code || '').trim() || null
-  let profileHasCard = Boolean(linkedCardCode)
-
-  if (!profileHasCard) {
-    const cardCheck = await findLinkedCardReadOnly(user.id, targetProfileId || null)
-    if (cardCheck.hasCard) {
-      profileHasCard = true
-      linkedCardCode = cardCheck.cardCode || 'LINKED'
-    }
-  }
+  const candidateCardCode =
+    String(
+      existingRow?.card_code || input.profile?.card_code || input.claimedCardCode || ''
+    ).trim() || null
+  const cardCheck = await findLinkedPhysicalCard({
+    supabase,
+    userId: user.id,
+    profileId: targetProfileId || null,
+    cardCode: candidateCardCode,
+  })
+  const linkedCardCode: string | null = cardCheck.cardCode || candidateCardCode
+  const profileHasCard = Boolean(cardCheck.hasCard || candidateCardCode)
 
   const rawPayStatus = String(
     existingRow?.payment_status ?? input.profile?.payment_status ?? ''
@@ -443,13 +395,44 @@ export async function submitDashboardPaymentAction(input: {
   }
 
   let targetId = typeof input.profileId === 'string' ? input.profileId.trim() : ''
-  if (!targetId) {
+  let existingRow: Record<string, any> | null = null
+  if (targetId) {
+    const { data: row } = await supabase
+      .from('profiles')
+      .select('id, card_code, paid_at')
+      .eq('id', targetId)
+      .maybeSingle()
+    existingRow = row as Record<string, any> | null
+  } else {
     const { data: ownedRows } = await supabase
       .from('profiles')
-      .select('id')
+      .select('id, card_code, paid_at')
       .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
       .limit(1)
-    targetId = String(ownedRows?.[0]?.id || user.id)
+    existingRow = (ownedRows?.[0] as Record<string, any> | undefined) || null
+    targetId = String(existingRow?.id || user.id)
+  }
+
+  const cardCheck = await findLinkedPhysicalCard({
+    supabase,
+    userId: user.id,
+    profileId: targetId || null,
+    cardCode: String(existingRow?.card_code || '').trim() || null,
+  })
+
+  if (cardCheck.hasCard) {
+    const nowIso = new Date().toISOString()
+    paymentPatch.package = 'card'
+    paymentPatch.plan_tier = 'card'
+    paymentPatch.payment_status = 'paid'
+    paymentPatch.is_active = true
+    paymentPatch.paid_at = existingRow?.paid_at || nowIso
+    paymentPatch.fulfillment = 'completed'
+    delete paymentPatch.delivery_name
+    delete paymentPatch.delivery_phone
+    delete paymentPatch.delivery_address
+    delete paymentPatch.delivery_courier
+    delete paymentPatch.delivery_note
   }
 
   const runSave = async (payload: Record<string, any>) => {
@@ -583,34 +566,50 @@ export async function submitCompleteProfileOrderAction(input: {
 
   const { data: existingRows } = await supabase
     .from('profiles')
-    .select('id, owner_id')
+    .select('id, owner_id, card_code, paid_at')
     .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
     .limit(1)
-  const existingRow = existingRows?.[0] as { id: string; owner_id?: string | null } | undefined
+  const existingRow = existingRows?.[0] as
+    | { id: string; owner_id?: string | null; card_code?: string | null; paid_at?: string | null }
+    | undefined
+
+  const cardCheck = await findLinkedPhysicalCard({
+    supabase,
+    userId: user.id,
+    profileId: existingRow?.id ?? null,
+    cardCode: String(input.profile?.card_code || existingRow?.card_code || '').trim() || null,
+  })
+  const profileHasCard = Boolean(
+    cardCheck.hasCard || String(input.profile?.card_code || existingRow?.card_code || '').trim()
+  )
+  const nowIso = new Date().toISOString()
 
   const combinedPayload: Record<string, any> = {
     ...rest,
     username: fixedUsername,
     owner_id: existingRow?.owner_id || user.id,
     role: 'professional',
-    package: input.planTier,
-    plan_tier: input.planTier,
-    plan_amount: input.planAmount,
+    package: profileHasCard ? 'card' : input.planTier,
+    plan_tier: profileHasCard ? 'card' : input.planTier,
+    plan_amount: profileHasCard ? 799 : input.planAmount,
     payment_method: input.paymentMethod,
     payment_reference: cleanRef,
-    payment_submitted_at: new Date().toISOString(),
-    payment_status: 'pending',
+    payment_submitted_at: nowIso,
+    payment_status: profileHasCard ? 'paid' : 'pending',
     payment_note: null,
-    is_active: false,
+    is_active: profileHasCard,
     is_demo: false,
-    fulfillment: 'pending',
+    fulfillment: profileHasCard ? 'completed' : 'pending',
+  }
+  if (profileHasCard) {
+    combinedPayload.paid_at = existingRow?.paid_at || nowIso
   }
 
   if (input.receiptUrl) {
     combinedPayload.payment_receipt_url = input.receiptUrl
     combinedPayload.receipt_url = input.receiptUrl
   }
-  if (input.planTier === 'card' && input.delivery) {
+  if (!profileHasCard && input.planTier === 'card' && input.delivery) {
     combinedPayload.delivery_name = input.delivery.name
     combinedPayload.delivery_phone = input.delivery.phone
     combinedPayload.delivery_address = input.delivery.address

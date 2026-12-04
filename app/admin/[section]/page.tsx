@@ -12,7 +12,10 @@ import {
   generateCardAction,
   listAllCardsAction,
   listUnclaimedCardsAction,
+  saveAdminPaymentSettingsAction,
   toggleNfcProgrammedAction,
+  unclaimAndDeleteTestProfileAction,
+  unclaimCardAction,
   updateOrderAction,
 } from '../actions'
 import {
@@ -181,7 +184,7 @@ const Bar = ({ pct }: { pct: number }) => (
 const active = (profiles: AdminProfileRow[]) => profiles.filter((p) => p.is_active !== false)
 
 // ---------------- NFC Cards & URLs (+ Print Queue & Print Sheet) ----------------
-function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP) {
+function CardsSection({ profiles, cards, loading, reload, toast, onProfileUpdated }: SP) {
   const router = useRouter()
   const { showDemos } = useAdmin()
   const [q, setQ] = useState('')
@@ -194,6 +197,15 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
   const [invError, setInvError] = useState('')
   const [nfcBusy, setNfcBusy] = useState<string | null>(null)
   const [queueBusy, setQueueBusy] = useState<string | null>(null)
+  const [unclaimModal, setUnclaimModal] = useState<{
+    card: AdminCardRow
+    linkedProfile: AdminProfileRow | null
+    mode: 'unclaim_only' | 'unclaim_and_delete'
+    isPaidReal: boolean
+    step: 1 | 2
+    typedUsername: string
+  } | null>(null)
+  const [unclaimBusy, setUnclaimBusy] = useState(false)
   const qrSvgRef = useRef<SVGSVGElement | null>(null)
   const [imgCopied, setImgCopied] = useState(false)
   const [imgBusy, setImgBusy] = useState(false)
@@ -221,6 +233,97 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
       ),
     [visibleActive, q]
   )
+  const claimedCards = useMemo(() => {
+    const profileById = new Map<string, AdminProfileRow>()
+    for (const p of profiles) {
+      if (p.id) profileById.set(String(p.id), p)
+      if (p.owner_id) profileById.set(String(p.owner_id), p)
+    }
+    return cards
+      .filter((c) => Boolean(c.claimed_by || c.profile_id || String(c.status || '').toLowerCase() === 'claimed'))
+      .map((c) => {
+        const linkedProfile =
+          (c.profile_id && profileById.get(String(c.profile_id))) ||
+          (c.claimed_by && profileById.get(String(c.claimed_by))) ||
+          null
+        return { card: c, linkedProfile }
+      })
+      .filter(({ linkedProfile }) => (showDemos ? true : !linkedProfile || !isDemoProfile(linkedProfile)))
+  }, [cards, profiles, showDemos])
+
+  const openUnclaimDialog = (
+    card: AdminCardRow,
+    linkedProfile: AdminProfileRow | null,
+    mode: 'unclaim_only' | 'unclaim_and_delete'
+  ) => {
+    if (linkedProfile && isDemoProfile(linkedProfile)) {
+      toast('Demo accounts (tapvinci, shuashushu) stay protected.')
+      return
+    }
+    const isPaidReal = Boolean(
+      linkedProfile && !isDemoProfile(linkedProfile) && getPaymentStatus(linkedProfile) === 'paid'
+    )
+    setUnclaimModal({
+      card,
+      linkedProfile,
+      mode,
+      isPaidReal,
+      step: 1,
+      typedUsername: '',
+    })
+  }
+
+  const executeUnclaimModal = async () => {
+    if (!unclaimModal || unclaimBusy) return
+    const { card, linkedProfile, mode, isPaidReal, step, typedUsername } = unclaimModal
+
+    if (mode === 'unclaim_and_delete' && isPaidReal && step === 1) {
+      setUnclaimModal({ ...unclaimModal, step: 2 })
+      return
+    }
+    if (mode === 'unclaim_and_delete' && isPaidReal && step === 2) {
+      const targetUser = String(linkedProfile?.username || '').trim().toLowerCase()
+      if (!targetUser || typedUsername.trim().toLowerCase() !== targetUser) {
+        toast(`Type "${targetUser}" to confirm deleting a paid profile.`)
+        return
+      }
+    }
+
+    setUnclaimBusy(true)
+    try {
+      if (mode === 'unclaim_only') {
+        const res = await unclaimCardAction(card.id)
+        if (!res.ok) {
+          toast(res.error)
+          return
+        }
+        toast(`Card ${res.cardCode} unclaimed and returned to Pre-Sale Inventory`)
+      } else {
+        const res = await unclaimAndDeleteTestProfileAction(
+          card.id,
+          linkedProfile?.id ? String(linkedProfile.id) : null
+        )
+        if (!res.ok) {
+          toast(res.error)
+          return
+        }
+        toast(
+          res.deletedUsername
+            ? `Unclaimed ${res.cardCode} and deleted /${res.deletedUsername}`
+            : `Unclaimed ${res.cardCode}`
+        )
+      }
+      setUnclaimModal(null)
+      await loadInventory()
+      reload()
+      router.refresh()
+    } catch {
+      toast('Could not reach the server. Please try again.')
+    } finally {
+      setUnclaimBusy(false)
+    }
+  }
+
   const cardOrders = visibleActive.filter((p) => pkgOf(p) === 'card').length
   const cardUrl = qrCard ? `${SITE_URL}/c/${qrCard}` : ''
 
@@ -699,18 +802,28 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
               ) : (
                 rows.map((p) => {
                   const url = `${SITE_URL}/${p.username}`
+                  const linked = findCardForProfile(p, cards)
+                  const isDemo = isDemoProfile(p)
                   return (
                     <tr key={p.username} className="ac-row">
                       <td>
                         <p className="font-bold">
                           {nameOf(p)}
-                          {isDemoProfile(p) && (
+                          {isDemo && (
                             <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-[#FFC21C]/20 text-[#FFC21C]">
                               DEMO
                             </span>
                           )}
                         </p>
                         <p className="text-[11px] text-[#A1A1A1]">{p.email || '-'}</p>
+                        {linked && (
+                          <p className="mt-1 text-[10px] font-bold tracking-[1px] text-[#D4AF37]">
+                            Card: {linked.card_code}{' '}
+                            <span className={linked.is_nfc_programmed ? 'text-[#00D632]' : 'text-[#A1A1A1]'}>
+                              ({linked.is_nfc_programmed ? 'Programmed' : 'Not Programmed'})
+                            </span>
+                          </p>
+                        )}
                       </td>
                       <td>
                         <Link
@@ -734,7 +847,7 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
                         />
                       </td>
                       <td>
-                        <div className="flex gap-1.5 flex-wrap">
+                        <div className="flex gap-1.5 flex-wrap items-center">
                           <button onClick={() => copy(url, toast)} title="Copy URL" aria-label="Copy URL" className="ac-icon">
                             <i className="fa-regular fa-copy" />
                           </button>
@@ -754,6 +867,26 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
                           >
                             <i className="fa-solid fa-download" />
                           </button>
+                          {linked && !isDemo && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openUnclaimDialog(linked, p, 'unclaim_only')}
+                                className="ac-mini ac-mini-gold"
+                                title="Reset card to Unclaimed without deleting this profile"
+                              >
+                                Unclaim Only
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openUnclaimDialog(linked, p, 'unclaim_and_delete')}
+                                className="ac-mini ac-mini-red"
+                                title="Reset card to Unclaimed and delete test profile"
+                              >
+                                Unclaim + Delete Test
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -762,6 +895,125 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <div className="mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="ac-title text-lg font-bold">Claimed Physical Cards (Reuse / Unclaim)</h2>
+            <p className="text-[11px] text-[#A1A1A1] mt-0.5">
+              Reset a physical card back to Pre-Sale Inventory without changing its card code, URL, or NFC chip programming.
+            </p>
+          </div>
+          <span className="text-xs text-[#A1A1A1]">{claimedCards.length} claimed</span>
+        </div>
+
+        <div className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden mb-8">
+          <div className="overflow-x-auto">
+            <table className="admin-table ac-orders">
+              <thead>
+                <tr>
+                  <th>Card Code</th>
+                  <th>Linked Client</th>
+                  <th>Card URL</th>
+                  <th>NFC Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={5} className="text-center text-gray-500 !py-8">
+                      Loading...
+                    </td>
+                  </tr>
+                ) : claimedCards.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="text-center text-gray-500 !py-8">
+                      No claimed physical cards right now.
+                    </td>
+                  </tr>
+                ) : (
+                  claimedCards.map(({ card: c, linkedProfile }) => {
+                    const cardLinkUrl = `${SITE_URL}/c/${c.card_code}`
+                    const isDemo = Boolean(linkedProfile && isDemoProfile(linkedProfile))
+                    return (
+                      <tr key={c.id} className="ac-row">
+                        <td>
+                          <p className="font-bold text-[#D4AF37] tracking-[1.5px]">{c.card_code}</p>
+                        </td>
+                        <td>
+                          {linkedProfile ? (
+                            <div>
+                              <p className="font-semibold text-white">
+                                {nameOf(linkedProfile)}
+                                {isDemo && (
+                                  <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-[#FFC21C]/20 text-[#FFC21C]">
+                                    DEMO
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-[#A1A1A1]">/{linkedProfile.username}</p>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-[#A1A1A1]">Profile deleted / orphaned</span>
+                          )}
+                        </td>
+                        <td>
+                          <Link
+                            href={`/c/${c.card_code}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#D4AF37] font-semibold hover:underline break-all text-xs"
+                          >
+                            {cardLinkUrl}
+                          </Link>
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <span
+                            className={`inline-flex h-7 items-center rounded-lg border px-2.5 text-[11px] font-bold ${
+                              c.is_nfc_programmed
+                                ? 'border-[#00D632]/50 bg-[#00D632]/10 text-[#00D632]'
+                                : 'border-white/10 bg-white/5 text-[#A1A1A1]'
+                            }`}
+                          >
+                            <i
+                              className={`fa-solid ${c.is_nfc_programmed ? 'fa-circle-check' : 'fa-circle'} mr-1.5 text-[9px]`}
+                              aria-hidden="true"
+                            />
+                            {c.is_nfc_programmed ? 'Programmed' : 'Not Programmed'}
+                          </span>
+                        </td>
+                        <td>
+                          {isDemo ? (
+                            <span className="text-[11px] text-[#A1A1A1]">Demo protected</span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openUnclaimDialog(c, linkedProfile, 'unclaim_only')}
+                                className="ac-mini ac-mini-gold"
+                              >
+                                Unclaim Only
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openUnclaimDialog(c, linkedProfile, 'unclaim_and_delete')}
+                                className="ac-mini ac-mini-red"
+                              >
+                                Unclaim + Delete Test
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -943,6 +1195,128 @@ function CardsSection({ profiles, cards, loading, toast, onProfileUpdated }: SP)
               <i className="fa-solid fa-print mr-2" aria-hidden="true" />
               Print QR
             </button>
+          </div>
+        </div>
+      )}
+
+      {unclaimModal && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm card unclaim"
+          onClick={() => {
+            if (!unclaimBusy) setUnclaimModal(null)
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#121215] p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#D4AF37]">
+                  {unclaimModal.mode === 'unclaim_only'
+                    ? 'Reset Physical Card'
+                    : unclaimModal.step === 2
+                      ? 'Second Confirmation Required'
+                      : 'Unclaim + Delete Test Profile'}
+                </p>
+                <h3 className="text-lg font-bold text-white mt-1">
+                  Card {unclaimModal.card.card_code}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={unclaimBusy}
+                onClick={() => setUnclaimModal(null)}
+                className="h-8 w-8 rounded-full border border-white/10 text-zinc-400 hover:text-white flex items-center justify-center"
+                aria-label="Close confirmation"
+              >
+                ✕
+              </button>
+            </div>
+
+            {unclaimModal.mode === 'unclaim_only' ? (
+              <div className="space-y-2 text-xs text-zinc-300 leading-relaxed">
+                <p>
+                  This will unlink <b className="text-white">{unclaimModal.card.card_code}</b> from{' '}
+                  <b className="text-white">
+                    {unclaimModal.linkedProfile ? `/${unclaimModal.linkedProfile.username}` : 'its current owner'}
+                  </b>{' '}
+                  and put it back in <b className="text-[#E8C766]">Pre-Sale Inventory (Unclaimed)</b>.
+                </p>
+                <ul className="list-disc list-inside text-zinc-400 space-y-1">
+                  <li>Same card code and NFC URL (<code className="text-zinc-200">/c/{unclaimModal.card.card_code}</code>) stay unchanged.</li>
+                  <li>NFC status ({unclaimModal.card.is_nfc_programmed ? 'Programmed' : 'Not Programmed'}) is kept.</li>
+                  <li>No NFC reprogramming needed — tapping the physical card will show &ldquo;Claim your card&rdquo; again.</li>
+                  <li>The existing profile row will NOT be deleted.</li>
+                </ul>
+              </div>
+            ) : unclaimModal.step === 1 ? (
+              <div className="space-y-2 text-xs text-zinc-300 leading-relaxed">
+                <p>
+                  This will unclaim <b className="text-white">{unclaimModal.card.card_code}</b> (returning it to Pre-Sale Inventory with NFC status kept) AND{' '}
+                  <b className="text-red-300">permanently delete</b> profile{' '}
+                  <b className="text-white">
+                    {unclaimModal.linkedProfile ? `/${unclaimModal.linkedProfile.username}` : '(none)'}
+                  </b>
+                  .
+                </p>
+                {unclaimModal.isPaidReal && (
+                  <p className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-red-200 font-semibold">
+                    Warning: This profile is marked as PAID. Only delete test/sample accounts — continuing will ask you for a second confirmation.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs text-zinc-300">
+                <p className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-red-200">
+                  Final check before deleting paid profile{' '}
+                  <b className="text-white">/{unclaimModal.linkedProfile?.username}</b>. Type the username below to confirm.
+                </p>
+                <input
+                  type="text"
+                  value={unclaimModal.typedUsername}
+                  onChange={(e) =>
+                    setUnclaimModal((prev) =>
+                      prev ? { ...prev, typedUsername: e.target.value } : prev
+                    )
+                  }
+                  placeholder={String(unclaimModal.linkedProfile?.username || '')}
+                  className="h-10 w-full rounded-xl border border-red-500/40 bg-[#0A0A0C] px-3 text-sm text-white outline-none focus:border-red-400"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={unclaimBusy}
+                onClick={() => setUnclaimModal(null)}
+                className="ac-mini !h-9 !px-4"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={unclaimBusy}
+                onClick={() => void executeUnclaimModal()}
+                className={`!h-9 rounded-xl px-4 text-xs font-bold transition disabled:opacity-50 ${
+                  unclaimModal.mode === 'unclaim_only'
+                    ? 'bg-[#E8C766] text-black hover:bg-[#D4AF37]'
+                    : 'bg-red-600 text-white hover:bg-red-500'
+                }`}
+              >
+                {unclaimBusy
+                  ? 'Working...'
+                  : unclaimModal.mode === 'unclaim_only'
+                    ? 'Confirm Unclaim Card'
+                    : unclaimModal.isPaidReal && unclaimModal.step === 1
+                      ? 'Continue (Paid Profile Warning)'
+                      : 'Confirm Unclaim & Delete Profile'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1363,7 +1737,7 @@ function CmsSection({ profiles, loading }: SP) {
 }
 
 // ---------------- Packages & Pricing ----------------
-function PricingSection({ profiles }: SP) {
+function PricingSection({ profiles, toast }: SP) {
   // Always exclude demos from revenue counts.
   const act = active(profiles).filter((p) => !isDemoProfile(p) && payOf(p) === 'paid')
   const rows = (Object.keys(PKG) as (keyof typeof PKG)[]).map((k) => {
@@ -1371,6 +1745,94 @@ function PricingSection({ profiles }: SP) {
     return { k, ...PKG[k], n: planRows.length, revenue: planRows.reduce((sum, p) => sum + getPlanAmount(p), 0) }
   })
   const total = rows.reduce((s, r) => s + r.revenue, 0)
+
+  const [gcashName, setGcashName] = useState('')
+  const [gcashNumber, setGcashNumber] = useState('')
+  const [gcashQrUrl, setGcashQrUrl] = useState<string | null>(null)
+  const [gcashFile, setGcashFile] = useState<File | null>(null)
+  const [gcashPreview, setGcashPreview] = useState<string | null>(null)
+  const [removeGcashQr, setRemoveGcashQr] = useState(false)
+
+  const [mayaName, setMayaName] = useState('')
+  const [mayaNumber, setMayaNumber] = useState('')
+  const [mayaQrUrl, setMayaQrUrl] = useState<string | null>(null)
+  const [mayaFile, setMayaFile] = useState<File | null>(null)
+  const [mayaPreview, setMayaPreview] = useState<string | null>(null)
+  const [removeMayaQr, setRemoveMayaQr] = useState(false)
+
+  const [payCfgLoading, setPayCfgLoading] = useState(true)
+  const [payCfgSaving, setPayCfgSaving] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    fetch('/api/payment-config', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!alive || !data) return
+        setGcashName(String(data.gcash?.accountName || ''))
+        setGcashNumber(String(data.gcash?.accountNumber || ''))
+        setGcashQrUrl(data.gcash?.qrSrc || null)
+        setMayaName(String(data.maya?.accountName || ''))
+        setMayaNumber(String(data.maya?.accountNumber || ''))
+        setMayaQrUrl(data.maya?.qrSrc || null)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setPayCfgLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!gcashPreview) return
+    return () => URL.revokeObjectURL(gcashPreview)
+  }, [gcashPreview])
+
+  useEffect(() => {
+    if (!mayaPreview) return
+    return () => URL.revokeObjectURL(mayaPreview)
+  }, [mayaPreview])
+
+  const handleSavePaymentConfig = async () => {
+    setPayCfgSaving(true)
+    try {
+      const fd = new FormData()
+      fd.set('gcash_name', gcashName.trim())
+      fd.set('gcash_number', gcashNumber.trim())
+      fd.set('maya_name', mayaName.trim())
+      fd.set('maya_number', mayaNumber.trim())
+      if (removeGcashQr) fd.set('remove_gcash_qr', '1')
+      if (removeMayaQr) fd.set('remove_maya_qr', '1')
+      if (gcashFile) fd.set('gcash_qr_file', gcashFile)
+      if (mayaFile) fd.set('maya_qr_file', mayaFile)
+
+      const res = await saveAdminPaymentSettingsAction(fd)
+      if (!res.ok) {
+        toast(res.error)
+        return
+      }
+      setGcashQrUrl(res.config.gcash.qrSrc)
+      setGcashName(res.config.gcash.accountName || '')
+      setGcashNumber(res.config.gcash.accountNumber || '')
+      setMayaQrUrl(res.config.maya.qrSrc)
+      setMayaName(res.config.maya.accountName || '')
+      setMayaNumber(res.config.maya.accountNumber || '')
+      setGcashFile(null)
+      setMayaFile(null)
+      setGcashPreview(null)
+      setMayaPreview(null)
+      setRemoveGcashQr(false)
+      setRemoveMayaQr(false)
+      toast('GCash & Maya payment details saved!')
+    } catch {
+      toast('Could not save payment details.')
+    } finally {
+      setPayCfgSaving(false)
+    }
+  }
+
   return (
     <>
       <Note>
@@ -1399,6 +1861,195 @@ function PricingSection({ profiles }: SP) {
           </Card>
         ))}
       </div>
+
+      <Card
+        title="TapVinci Payment QR & Numbers (Payment Modal)"
+        sub="Customers see this GCash / Maya QR and number inside Activate Your Profile"
+      >
+        {payCfgLoading ? (
+          <p className="text-sm text-[#A1A1A1] py-4">Loading current payment settings...</p>
+        ) : (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* GCash */}
+              <div className="rounded-xl border border-white/10 bg-[#0A0A0C] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-white flex items-center gap-2">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#007DFE] text-[11px] font-extrabold text-white">
+                      G
+                    </span>
+                    GCash Account
+                  </span>
+                  {(gcashPreview || gcashQrUrl) && !removeGcashQr && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGcashFile(null)
+                        setGcashPreview(null)
+                        setRemoveGcashQr(true)
+                      }}
+                      className="text-[11px] text-red-400 hover:text-red-300"
+                    >
+                      Remove QR
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-4">
+                  <div className="h-24 w-24 shrink-0 rounded-xl border border-white/15 bg-white/5 flex items-center justify-center overflow-hidden p-1">
+                    {!removeGcashQr && (gcashPreview || gcashQrUrl) ? (
+                      <img
+                        src={gcashPreview || gcashQrUrl || ''}
+                        alt="TapVinci GCash QR"
+                        className="h-full w-full object-contain rounded-lg bg-white"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-zinc-500 text-center px-1">No GCash QR</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-2 text-xs font-semibold text-[#E8C766] hover:bg-[#D4AF37]/20">
+                      <i className="fa-solid fa-upload" aria-hidden="true" />
+                      {gcashFile ? 'Change Image' : 'Upload GCash QR'}
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] || null
+                          if (!f) return
+                          setGcashFile(f)
+                          setGcashPreview(URL.createObjectURL(f))
+                          setRemoveGcashQr(false)
+                        }}
+                      />
+                    </label>
+                    <p className="text-[10px] text-zinc-500">PNG, JPG, WEBP · max 5 MB</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5">
+                  <label className="block text-[10px] font-bold uppercase tracking-[1.3px] text-[#A1A1A1]">
+                    GCash Account Name
+                    <input
+                      type="text"
+                      value={gcashName}
+                      onChange={(e) => setGcashName(e.target.value)}
+                      placeholder="e.g. Shua Vallinas"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#2A2A2A] bg-[#111114] px-3 text-sm normal-case tracking-normal text-white outline-none focus:border-[#D4AF37]"
+                    />
+                  </label>
+                  <label className="block text-[10px] font-bold uppercase tracking-[1.3px] text-[#A1A1A1]">
+                    GCash Mobile Number
+                    <input
+                      type="text"
+                      value={gcashNumber}
+                      onChange={(e) => setGcashNumber(e.target.value)}
+                      placeholder="e.g. 0908 327 4971"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#2A2A2A] bg-[#111114] px-3 text-sm normal-case tracking-normal text-white outline-none focus:border-[#D4AF37]"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Maya */}
+              <div className="rounded-xl border border-white/10 bg-[#0A0A0C] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-white flex items-center gap-2">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#00D632] text-[11px] font-extrabold text-black">
+                      M
+                    </span>
+                    Maya Account
+                  </span>
+                  {(mayaPreview || mayaQrUrl) && !removeMayaQr && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMayaFile(null)
+                        setMayaPreview(null)
+                        setRemoveMayaQr(true)
+                      }}
+                      className="text-[11px] text-red-400 hover:text-red-300"
+                    >
+                      Remove QR
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-4">
+                  <div className="h-24 w-24 shrink-0 rounded-xl border border-white/15 bg-white/5 flex items-center justify-center overflow-hidden p-1">
+                    {!removeMayaQr && (mayaPreview || mayaQrUrl) ? (
+                      <img
+                        src={mayaPreview || mayaQrUrl || ''}
+                        alt="TapVinci Maya QR"
+                        className="h-full w-full object-contain rounded-lg bg-white"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-zinc-500 text-center px-1">No Maya QR</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-2 text-xs font-semibold text-[#E8C766] hover:bg-[#D4AF37]/20">
+                      <i className="fa-solid fa-upload" aria-hidden="true" />
+                      {mayaFile ? 'Change Image' : 'Upload Maya QR'}
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] || null
+                          if (!f) return
+                          setMayaFile(f)
+                          setMayaPreview(URL.createObjectURL(f))
+                          setRemoveMayaQr(false)
+                        }}
+                      />
+                    </label>
+                    <p className="text-[10px] text-zinc-500">PNG, JPG, WEBP · max 5 MB</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5">
+                  <label className="block text-[10px] font-bold uppercase tracking-[1.3px] text-[#A1A1A1]">
+                    Maya Account Name
+                    <input
+                      type="text"
+                      value={mayaName}
+                      onChange={(e) => setMayaName(e.target.value)}
+                      placeholder="e.g. Shua Vallinas"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#2A2A2A] bg-[#111114] px-3 text-sm normal-case tracking-normal text-white outline-none focus:border-[#D4AF37]"
+                    />
+                  </label>
+                  <label className="block text-[10px] font-bold uppercase tracking-[1.3px] text-[#A1A1A1]">
+                    Maya Mobile Number
+                    <input
+                      type="text"
+                      value={mayaNumber}
+                      onChange={(e) => setMayaNumber(e.target.value)}
+                      placeholder="e.g. 0908 327 4971"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#2A2A2A] bg-[#111114] px-3 text-sm normal-case tracking-normal text-white outline-none focus:border-[#D4AF37]"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <p className="text-[11px] text-[#A1A1A1]">
+                If no QR is uploaded yet, customers see your account name + &ldquo;Pay to this number&rdquo; in Payment Modal.
+              </p>
+              <button
+                type="button"
+                disabled={payCfgSaving}
+                onClick={() => void handleSavePaymentConfig()}
+                className="h-10 rounded-xl bg-[#E8C766] hover:bg-[#D4AF37] px-5 text-xs font-bold text-black transition disabled:opacity-50"
+              >
+                {payCfgSaving ? 'Saving...' : 'Save Payment Details'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Card>
     </>
   )
 }

@@ -195,6 +195,7 @@ export default function DashboardClient({
         profile,
         targetProfileId: profile.id ? String(profile.id) : null,
         initialPlanTier,
+        claimedCardCode: linkedCardCode,
       })
 
       if (!result.ok) {
@@ -224,7 +225,8 @@ export default function DashboardClient({
         is_admin: previous.is_admin === true || result.profile.is_admin === true,
       }))
 
-      if (result.hasPhysicalCard) {
+      if (result.hasPhysicalCard || hasPhysicalCard) {
+        setIsPaymentModalOpen(false)
         showToast('Profile saved and live!')
       } else if (result.isDemoOrAdmin || result.isPaid) {
         showToast('Profile updated successfully')

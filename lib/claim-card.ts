@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { createSupabaseAdmin } from '@/lib/supabase-admin'
 
 export type VerifiedAuthUser = {
@@ -10,6 +11,12 @@ export type ClaimCardResult =
   | { ok: true; profileId: string; username: string | null }
   | { ok: false; error: string; code?: 'not_found' | 'already_claimed' | 'error' }
 
+export type LinkedPhysicalCardResult = {
+  hasCard: boolean
+  cardCode: string | null
+  profileId: string | null
+}
+
 const ALREADY_CLAIMED = 'Card already claimed'
 
 type ExistingProfileRow = {
@@ -17,6 +24,139 @@ type ExistingProfileRow = {
   username: string | null
   paid_at?: string | null
   fulfillment?: string | null
+}
+
+async function queryCardsWithClient(
+  client: SupabaseClient,
+  params: { userId?: string | null; profileId?: string | null; cardCode?: string | null }
+): Promise<LinkedPhysicalCardResult | null> {
+  const cleanUserId = typeof params.userId === 'string' ? params.userId.trim() : ''
+  const cleanProfileId = typeof params.profileId === 'string' ? params.profileId.trim() : ''
+  const cleanCardCode = typeof params.cardCode === 'string' ? params.cardCode.trim().toUpperCase() : ''
+
+  if (cleanUserId) {
+    const { data: directCards } = await client
+      .from('cards')
+      .select('card_code, profile_id')
+      .or(`claimed_by.eq.${cleanUserId},profile_id.eq.${cleanUserId}`)
+      .order('created_at', { ascending: false })
+      .limit(1)
+    if (directCards && directCards.length > 0) {
+      return {
+        hasCard: true,
+        cardCode: directCards[0].card_code ?? cleanCardCode ?? null,
+        profileId: directCards[0].profile_id ?? cleanProfileId ?? null,
+      }
+    }
+
+    // Safe check for optional cards.owner_id column.
+    try {
+      const { data: ownerIdCards, error: ownerIdError } = await client
+        .from('cards')
+        .select('card_code, profile_id')
+        .eq('owner_id', cleanUserId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+      if (!ownerIdError && ownerIdCards && ownerIdCards.length > 0) {
+        return {
+          hasCard: true,
+          cardCode: ownerIdCards[0].card_code ?? cleanCardCode ?? null,
+          profileId: ownerIdCards[0].profile_id ?? cleanProfileId ?? null,
+        }
+      }
+    } catch {}
+  }
+
+  if (cleanProfileId && cleanProfileId !== cleanUserId) {
+    const { data: byProfileCards } = await client
+      .from('cards')
+      .select('card_code, profile_id')
+      .eq('profile_id', cleanProfileId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+    if (byProfileCards && byProfileCards.length > 0) {
+      return {
+        hasCard: true,
+        cardCode: byProfileCards[0].card_code ?? cleanCardCode ?? null,
+        profileId: byProfileCards[0].profile_id ?? cleanProfileId ?? null,
+      }
+    }
+  }
+
+  if (cleanCardCode) {
+    let query = client
+      .from('cards')
+      .select('card_code, profile_id, claimed_by')
+      .eq('card_code', cleanCardCode)
+      .limit(1)
+    const { data: byCodeCards } = await query
+    if (byCodeCards && byCodeCards.length > 0) {
+      const row = byCodeCards[0] as { card_code?: string | null; profile_id?: string | null; claimed_by?: string | null }
+      if (
+        (cleanUserId && row.claimed_by === cleanUserId) ||
+        (cleanProfileId && row.profile_id === cleanProfileId) ||
+        (cleanUserId && row.profile_id === cleanUserId)
+      ) {
+        return {
+          hasCard: true,
+          cardCode: row.card_code ?? cleanCardCode,
+          profileId: row.profile_id ?? cleanProfileId ?? null,
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+/**
+ * Checks whether a user or profile has a linked physical NFC card via:
+ *   1. non-empty `profiles.card_code`, or
+ *   2. a row in `public.cards` matching `claimed_by`, `profile_id`, `owner_id`, or `card_code`.
+ * Tries cookie client first and falls back to read-only admin lookup.
+ *
+ * Server-only helper — must never be marked `'use server'`.
+ */
+export async function findLinkedPhysicalCard(params: {
+  supabase?: SupabaseClient
+  userId?: string | null
+  profileId?: string | null
+  cardCode?: string | null
+}): Promise<LinkedPhysicalCardResult> {
+  const normalizedCode = typeof params.cardCode === 'string' ? params.cardCode.trim().toUpperCase() : ''
+
+  if (params.supabase) {
+    try {
+      const hit = await queryCardsWithClient(params.supabase, {
+        userId: params.userId,
+        profileId: params.profileId,
+        cardCode: normalizedCode || null,
+      })
+      if (hit?.hasCard) return hit
+    } catch {}
+  }
+
+  try {
+    const admin = createSupabaseAdmin()
+    const hit = await queryCardsWithClient(admin, {
+      userId: params.userId,
+      profileId: params.profileId,
+      cardCode: normalizedCode || null,
+    })
+    if (hit?.hasCard) return hit
+  } catch (err) {
+    console.error('[findLinkedPhysicalCard] admin lookup failed:', err)
+  }
+
+  if (normalizedCode) {
+    return {
+      hasCard: true,
+      cardCode: normalizedCode,
+      profileId: params.profileId ?? null,
+    }
+  }
+
+  return { hasCard: false, cardCode: null, profileId: null }
 }
 
 /**
@@ -95,6 +235,7 @@ export async function claimCardForVerifiedUser(
           plan_tier: 'card',
           package: 'card',
           fulfillment: 'completed',
+          card_code: cardCode,
         }
         if (normalizedEmail) fullPayload.email = normalizedEmail
 
@@ -104,23 +245,34 @@ export async function claimCardForVerifiedUser(
           .select('username')
           .maybeSingle()
 
-        // Safe fallback if a legacy database lacks email or plan_tier/package columns.
-        if (error && error.code !== '23505' && /column|schema cache/i.test(error.message || '')) {
-          const fallbackPayload = {
-            id: user.id,
-            owner_id: user.id,
-            name: fullName,
-            username: generatedUsername,
-            payment_status: 'paid',
-            is_active: true,
-          }
-          const retry = await admin
+        // Retry without optional card_code / schema columns while preserving paid + active state.
+        if (error && error.code !== '23505' && /card_code|column|schema cache/i.test(error.message || '')) {
+          const { card_code: _omitCode, ...withoutCode } = fullPayload
+          const retryWithPlan = await admin
             .from('profiles')
-            .insert(fallbackPayload)
+            .insert(withoutCode)
             .select('username')
             .maybeSingle()
-          data = retry.data
-          error = retry.error
+          data = retryWithPlan.data
+          error = retryWithPlan.error
+
+          if (error && error.code !== '23505' && /column|schema cache/i.test(error.message || '')) {
+            const fallbackPayload = {
+              id: user.id,
+              owner_id: user.id,
+              name: fullName,
+              username: generatedUsername,
+              payment_status: 'paid',
+              is_active: true,
+            }
+            const retryMinimal = await admin
+              .from('profiles')
+              .insert(fallbackPayload)
+              .select('username')
+              .maybeSingle()
+            data = retryMinimal.data
+            error = retryMinimal.error
+          }
         }
 
         if (!error) {
@@ -139,16 +291,31 @@ export async function claimCardForVerifiedUser(
       }
     }
 
-    const { data: claimedRows, error } = await admin
+    const claimUpdatePayload: Record<string, unknown> = {
+      status: 'claimed',
+      claimed_by: user.id,
+      profile_id: profileId,
+      claimed_at: nowIso,
+    }
+
+    let { data: claimedRows, error } = await admin
       .from('cards')
-      .update({
-        status: 'claimed',
-        claimed_by: user.id,
-        profile_id: profileId,
-      })
+      .update(claimUpdatePayload)
       .eq('card_code', cardCode)
       .is('claimed_by', null)
       .select('id')
+
+    if (error && /claimed_at|column|schema cache/i.test(error.message || '')) {
+      const { claimed_at: _omitClaimedAt, ...withoutClaimedAt } = claimUpdatePayload
+      const retryClaim = await admin
+        .from('cards')
+        .update(withoutClaimedAt)
+        .eq('card_code', cardCode)
+        .is('claimed_by', null)
+        .select('id')
+      claimedRows = retryClaim.data
+      error = retryClaim.error
+    }
 
     if (error) {
       console.error('[claim_card] update failed:', error)
@@ -169,19 +336,27 @@ export async function claimCardForVerifiedUser(
         plan_tier: 'card',
         package: 'card',
         payment_note: null,
+        card_code: cardCode,
       }
       if (existingFul !== 'shipped' && existingFul !== 'completed') {
         updatePatch.fulfillment = 'completed'
       }
 
-      const { error: profileUpdateError } = await admin
+      let { error: profileUpdateError } = await admin
         .from('profiles')
         .update(updatePatch)
         .eq('id', profileId)
 
-      if (profileUpdateError && /payment_note/i.test(profileUpdateError.message || '')) {
-        const { payment_note: _omit, ...withoutNote } = updatePatch
-        await admin.from('profiles').update(withoutNote).eq('id', profileId)
+      if (profileUpdateError && /card_code|payment_note|column|schema cache/i.test(profileUpdateError.message || '')) {
+        const cleanedPatch = { ...updatePatch }
+        if (/card_code/i.test(profileUpdateError.message || '')) delete cleanedPatch.card_code
+        if (/payment_note/i.test(profileUpdateError.message || '')) delete cleanedPatch.payment_note
+        const retryUpdate = await admin.from('profiles').update(cleanedPatch).eq('id', profileId)
+        if (retryUpdate.error && /card_code|payment_note/i.test(retryUpdate.error.message || '')) {
+          delete cleanedPatch.card_code
+          delete cleanedPatch.payment_note
+          await admin.from('profiles').update(cleanedPatch).eq('id', profileId)
+        }
       }
     }
 

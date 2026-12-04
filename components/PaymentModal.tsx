@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { PAYMENT_QR_CONFIG, type TapVinciPaymentMethod } from '@/lib/payment-qr-config'
+import { PAYMENT_QR_CONFIG, type PaymentQrEntry, type TapVinciPaymentMethod } from '@/lib/payment-qr-config'
 
 export type PlanTier = 'digital' | 'card'
 export type PlanAmount = 399 | 799
@@ -140,14 +140,20 @@ export default function PaymentModal({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [copiedCode, setCopiedCode] = useState(false)
+  const [copiedNumber, setCopiedNumber] = useState(false)
+  const [paymentConfig, setPaymentConfig] = useState<Record<TapVinciPaymentMethod, PaymentQrEntry>>(() => ({
+    gcash: { ...PAYMENT_QR_CONFIG.gcash },
+    maya: { ...PAYMENT_QR_CONFIG.maya },
+  }))
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const copyNumberTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const submitLockRef = useRef(false)
   const closeRef = useRef(onClose)
 
-  const qrInfo = PAYMENT_QR_CONFIG[selectedMethod]
+  const qrInfo = paymentConfig[selectedMethod]
   const selectedPlanDetails = PLANS.find((plan) => plan.amount === selectedPlan) ?? PLANS[1]
   const orderCode = (username || 'tapvinci-order').trim().toLowerCase()
 
@@ -179,10 +185,27 @@ export default function PaymentModal({
     setIsSubmitting(false)
     setError('')
     setCopiedCode(false)
+    setCopiedNumber(false)
     submitLockRef.current = false
     if (fileInputRef.current) fileInputRef.current.value = ''
+
+    let alive = true
+    fetch('/api/payment-config', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!alive || !data) return
+        setPaymentConfig({
+          gcash: { ...PAYMENT_QR_CONFIG.gcash, ...(data.gcash || {}) },
+          maya: { ...PAYMENT_QR_CONFIG.maya, ...(data.maya || {}) },
+        })
+      })
+      .catch(() => {})
+
     const focusTimer = setTimeout(() => dialogRef.current?.focus(), 50)
-    return () => clearTimeout(focusTimer)
+    return () => {
+      alive = false
+      clearTimeout(focusTimer)
+    }
   }, [isOpen, initialPlanTier, initialDelivery?.name, initialDelivery?.phone, initialDelivery?.courier, initialDelivery?.note])
 
   useEffect(() => {
@@ -221,6 +244,7 @@ export default function PaymentModal({
   useEffect(
     () => () => {
       if (copyTimer.current) clearTimeout(copyTimer.current)
+      if (copyNumberTimer.current) clearTimeout(copyNumberTimer.current)
     },
     []
   )
@@ -267,6 +291,17 @@ export default function PaymentModal({
       copyTimer.current = setTimeout(() => setCopiedCode(false), 2000)
     } catch {
       setError('Could not copy order code. Please copy it manually.')
+    }
+  }
+
+  const handleCopyPayNumber = async (num: string) => {
+    try {
+      await copyText(num)
+      setCopiedNumber(true)
+      if (copyNumberTimer.current) clearTimeout(copyNumberTimer.current)
+      copyNumberTimer.current = setTimeout(() => setCopiedNumber(false), 2000)
+    } catch {
+      setError('Could not copy mobile number. Please copy it manually.')
     }
   }
 
@@ -713,14 +748,63 @@ export default function PaymentModal({
               </div>
 
               <div className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 space-y-4">
-                <div className="flex flex-col items-center">
+                <div className="flex flex-col items-center space-y-3">
                   {qrInfo.qrSrc ? (
-                    <div className="h-48 w-48 rounded-xl bg-white p-3 shadow-[0_10px_35px_rgba(0,0,0,0.45)]">
-                      <img
-                        src={qrInfo.qrSrc}
-                        alt={`${qrInfo.label} QR code`}
-                        className="w-full h-full object-contain rounded-lg"
-                      />
+                    <>
+                      <div className="h-48 w-48 rounded-xl bg-white p-3 shadow-[0_10px_35px_rgba(0,0,0,0.45)]">
+                        <img
+                          src={qrInfo.qrSrc}
+                          alt={`${qrInfo.label} QR code`}
+                          className="w-full h-full object-contain rounded-lg"
+                        />
+                      </div>
+                      {(qrInfo.accountName || qrInfo.accountNumber) && (
+                        <div className="w-full rounded-xl border border-white/10 bg-[#111114] px-3 py-2.5 text-center space-y-1">
+                          {qrInfo.accountName && (
+                            <p className="text-xs font-semibold text-white">{qrInfo.accountName}</p>
+                          )}
+                          {qrInfo.accountNumber && (
+                            <div className="flex items-center justify-center gap-2">
+                              <span className="font-mono text-sm font-bold text-[#E8C766]">
+                                {qrInfo.accountNumber}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyPayNumber(qrInfo.accountNumber!)}
+                                className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-[#D4AF37]"
+                              >
+                                {copiedNumber ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  ) : qrInfo.accountName || qrInfo.accountNumber ? (
+                    <div className="w-full rounded-xl border border-[#D4AF37]/35 bg-[#121214] p-4 text-center space-y-2">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#D4AF37]">
+                        Pay to this number ({qrInfo.label})
+                      </p>
+                      {qrInfo.accountName && (
+                        <p className="text-sm font-bold text-white">{qrInfo.accountName}</p>
+                      )}
+                      {qrInfo.accountNumber && (
+                        <div className="flex items-center justify-center gap-2">
+                          <span className="font-mono text-lg font-extrabold tracking-wide text-[#E8C766]">
+                            {qrInfo.accountNumber}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyPayNumber(qrInfo.accountNumber!)}
+                            className="rounded border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 hover:border-[#D4AF37]"
+                          >
+                            {copiedNumber ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      )}
+                      <p className="text-[11px] text-zinc-400">
+                        Send ₱{selectedPlan} to this {qrInfo.label} account, then enter your reference number below.
+                      </p>
                     </div>
                   ) : (
                     <div className="h-44 w-44 rounded-xl border-2 border-dashed border-[#D4AF37]/45 bg-[#121214] flex flex-col items-center justify-center text-center p-4">
@@ -767,7 +851,10 @@ export default function PaymentModal({
                 </div>
 
                 <ol className="space-y-1 text-xs text-zinc-300 list-decimal list-inside">
-                  <li>Pay in your GCash / Maya app to this QR.</li>
+                  <li>
+                    Pay ₱{selectedPlan} in your {qrInfo.label} app using{' '}
+                    {qrInfo.qrSrc ? 'this QR' : qrInfo.accountNumber ? 'the number above' : 'GCash / Maya'}.
+                  </li>
                   <li>Copy the reference number from your receipt.</li>
                   <li>Come back here and enter it below.</li>
                 </ol>

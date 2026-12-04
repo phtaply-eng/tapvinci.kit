@@ -286,6 +286,10 @@ export default function CreateProfileClient({
 
   const handleSaveProfile = () => {
     if (!validateProfile(profile)) return
+    if (String(profile.card_code || '').trim()) {
+      window.location.href = '/dashboard'
+      return
+    }
     saveGuestProfileDraft(profile)
     setFinalizeError(null)
 

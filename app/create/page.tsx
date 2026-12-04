@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase-server'
+import { findLinkedPhysicalCard } from '@/lib/claim-card'
 import type { PlanTier } from '@/components/PaymentModal'
 import CreateProfileClient from './CreateProfileClient'
 
@@ -23,15 +24,26 @@ export default async function CreatePage({ searchParams }: CreatePageProps) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  // Logged-in users opening Create Profile normally stay in the Edit Dashboard flow.
-  // Only `/create?complete=1` stays on /create so it can submit the guest localStorage order.
-  if (user && !isCompleting) {
-    const qs = new URLSearchParams()
-    if (typeof searchParams.package === 'string' && searchParams.package) {
-      qs.set('package', searchParams.package)
+  if (user) {
+    // Claimed physical NFC card holders NEVER enter the /create Payment Modal flow.
+    const linkedCard = await findLinkedPhysicalCard({
+      supabase,
+      userId: user.id,
+    })
+    if (linkedCard.hasCard) {
+      redirect('/dashboard')
     }
-    const suffix = qs.toString()
-    redirect(suffix ? `/dashboard?${suffix}` : '/dashboard')
+
+    // Logged-in users opening Create Profile normally stay in the Edit Dashboard flow.
+    // Only `/create?complete=1` stays on /create so it can submit the guest localStorage order.
+    if (!isCompleting) {
+      const qs = new URLSearchParams()
+      if (typeof searchParams.package === 'string' && searchParams.package) {
+        qs.set('package', searchParams.package)
+      }
+      const suffix = qs.toString()
+      redirect(suffix ? `/dashboard?${suffix}` : '/dashboard')
+    }
   }
 
   return (

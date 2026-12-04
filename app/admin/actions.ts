@@ -3,6 +3,12 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
+import { DEMO_USERNAMES } from '@/lib/admin-helpers'
+import {
+  PAYMENT_QR_CONFIG,
+  type PaymentQrEntry,
+  type TapVinciPaymentMethod,
+} from '@/lib/payment-qr-config'
 
 const ADMIN_COOKIE = 'tapvinci_admin_session'
 const SESSION_MAX_AGE_MS = 60 * 60 * 8 * 1000 // Must match /api/admin/login (8 hours).
@@ -67,7 +73,12 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'accent_color',
   'spotify_url',
   'gcash_qr_url',
+  'gcash_name',
+  'gcash_number',
   'maya_qr_url',
+  'maya_name',
+  'maya_number',
+  'card_code',
   'school',
   'year_level',
   'course',
@@ -239,7 +250,7 @@ export async function listUnclaimedCardsAction(): Promise<UnclaimedCardsResult> 
     const { data, error } = await admin
       .from('cards')
       .select('id, card_code, created_at, is_nfc_programmed')
-      .eq('status', 'shipped')
+      .in('status', ['shipped', 'unclaimed'])
       .is('claimed_by', null)
       .order('created_at', { ascending: false })
 
@@ -598,6 +609,371 @@ export async function createDemoAccountAction(formData: FormData): Promise<Creat
     return { ok: true, username, email, password }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+function isProtectedDemoProfile(row: {
+  username?: string | null
+  is_demo?: boolean | null
+  is_admin?: boolean | null
+  role?: string | null
+} | null): boolean {
+  if (!row) return false
+  const uname = String(row.username || '').trim().toLowerCase()
+  const role = String(row.role || '').trim().toLowerCase()
+  return (
+    row.is_demo === true ||
+    row.is_admin === true ||
+    role === 'admin' ||
+    (DEMO_USERNAMES as readonly string[]).includes(uname)
+  )
+}
+
+/**
+ * Reset a `cards` row back to unclaimed/pre-sale state WITHOUT deleting the row,
+ * WITHOUT changing `card_code`, and WITHOUT clearing `is_nfc_programmed`.
+ * Keeping `status = 'shipped'` preserves activation so tapping `/c/CARD_CODE`
+ * immediately displays "Claim your card".
+ */
+async function resetCardRowToUnclaimed(
+  admin: AdminSupabase,
+  cardId: string
+): Promise<{ error: string | null }> {
+  const fullPatch: Record<string, unknown> = {
+    status: 'shipped',
+    claimed_by: null,
+    profile_id: null,
+    claimed_at: null,
+    owner_id: null,
+  }
+
+  let { error } = await admin.from('cards').update(fullPatch).eq('id', cardId)
+  if (error && /owner_id|claimed_at|column|schema cache/i.test(error.message || '')) {
+    const cleaned = { ...fullPatch }
+    if (/owner_id/i.test(error.message || '')) delete cleaned.owner_id
+    if (/claimed_at/i.test(error.message || '')) delete cleaned.claimed_at
+    const retry = await admin.from('cards').update(cleaned).eq('id', cardId)
+    error = retry.error
+    if (error && /owner_id|claimed_at|column|schema cache/i.test(error.message || '')) {
+      delete cleaned.owner_id
+      delete cleaned.claimed_at
+      const retryMinimal = await admin.from('cards').update(cleaned).eq('id', cardId)
+      error = retryMinimal.error
+    }
+  }
+
+  return { error: error ? error.message : null }
+}
+
+async function clearProfileCardCodeLink(
+  admin: AdminSupabase,
+  profileId: string | null,
+  cardCode: string | null
+) {
+  if (profileId) {
+    const { error } = await admin
+      .from('profiles')
+      .update({ card_code: null })
+      .eq('id', profileId)
+    if (error && /card_code/i.test(error.message || '')) return
+  }
+  if (cardCode) {
+    await admin
+      .from('profiles')
+      .update({ card_code: null })
+      .eq('card_code', cardCode)
+  }
+}
+
+export type UnclaimCardResult =
+  | { ok: true; cardCode: string }
+  | { ok: false; error: string }
+
+/**
+ * Unclaim Only: resets the physical card row back to unclaimed/pre-sale while
+ * keeping the same card_code, `/c/CARD_CODE` URL, NFC status, and profile row.
+ */
+export async function unclaimCardAction(cardId: string): Promise<UnclaimCardResult> {
+  const cleanCardId = typeof cardId === 'string' ? cardId.trim() : ''
+  if (!cleanCardId) return { ok: false, error: 'Missing card id.' }
+
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const admin = auth.admin
+    const { data: card, error: cardReadErr } = await admin
+      .from('cards')
+      .select('id, card_code, profile_id, claimed_by')
+      .eq('id', cleanCardId)
+      .maybeSingle()
+
+    if (cardReadErr) {
+      return { ok: false, error: `Could not read card: ${cardReadErr.message}` }
+    }
+    if (!card) {
+      return { ok: false, error: 'Card not found.' }
+    }
+
+    const linkedProfileId = card.profile_id || card.claimed_by || null
+    if (linkedProfileId) {
+      const { data: linkedProfile } = await admin
+        .from('profiles')
+        .select('id, username, is_demo, is_admin, role')
+        .or(`id.eq.${linkedProfileId},owner_id.eq.${linkedProfileId}`)
+        .limit(1)
+        .maybeSingle()
+      if (isProtectedDemoProfile(linkedProfile)) {
+        return { ok: false, error: 'Demo/admin cards (tapvinci, shuashushu) cannot be unclaimed here.' }
+      }
+    }
+
+    const resetRes = await resetCardRowToUnclaimed(admin, card.id)
+    if (resetRes.error) {
+      return { ok: false, error: `Could not reset card: ${resetRes.error}` }
+    }
+
+    await clearProfileCardCodeLink(admin, linkedProfileId, card.card_code || null).catch(() => {})
+
+    return { ok: true, cardCode: String(card.card_code || '') }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export type UnclaimAndDeleteProfileResult =
+  | { ok: true; cardCode: string; deletedUsername: string | null }
+  | { ok: false; error: string }
+
+/**
+ * Unclaim + Delete Test Profile: releases the card back into Pre-Sale Inventory
+ * (keeping card_code + NFC status) AND deletes the linked test profile row.
+ * Never deletes demo or admin accounts (`tapvinci`, `shuashushu`, `shua`).
+ */
+export async function unclaimAndDeleteTestProfileAction(
+  cardId: string,
+  profileId?: string | null
+): Promise<UnclaimAndDeleteProfileResult> {
+  const cleanCardId = typeof cardId === 'string' ? cardId.trim() : ''
+  if (!cleanCardId) return { ok: false, error: 'Missing card id.' }
+
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const admin = auth.admin
+    const { data: card, error: cardReadErr } = await admin
+      .from('cards')
+      .select('id, card_code, profile_id, claimed_by')
+      .eq('id', cleanCardId)
+      .maybeSingle()
+
+    if (cardReadErr) {
+      return { ok: false, error: `Could not read card: ${cardReadErr.message}` }
+    }
+    if (!card) {
+      return { ok: false, error: 'Card not found.' }
+    }
+
+    const candidateProfileId =
+      (typeof profileId === 'string' && profileId.trim()) ||
+      card.profile_id ||
+      card.claimed_by ||
+      null
+
+    let deletedUsername: string | null = null
+    if (candidateProfileId) {
+      const { data: targetProfile, error: profErr } = await admin
+        .from('profiles')
+        .select('id, username, is_demo, is_admin, role')
+        .eq('id', candidateProfileId)
+        .maybeSingle()
+
+      if (profErr) {
+        return { ok: false, error: `Could not check profile: ${profErr.message}` }
+      }
+      if (isProtectedDemoProfile(targetProfile)) {
+        return {
+          ok: false,
+          error: 'Demo/admin profiles (tapvinci, shuashushu) cannot be deleted.',
+        }
+      }
+      if (targetProfile) {
+        deletedUsername = targetProfile.username || null
+      }
+    }
+
+    // Release this card (and any other cards tied to the test profile) without deleting card rows.
+    const resetRes = await resetCardRowToUnclaimed(admin, card.id)
+    if (resetRes.error) {
+      return { ok: false, error: `Could not reset card: ${resetRes.error}` }
+    }
+
+    if (candidateProfileId) {
+      const { data: extraCards } = await admin
+        .from('cards')
+        .select('id')
+        .or(`profile_id.eq.${candidateProfileId},claimed_by.eq.${candidateProfileId}`)
+      for (const extra of extraCards || []) {
+        if (extra.id !== card.id) {
+          await resetCardRowToUnclaimed(admin, extra.id)
+        }
+      }
+
+      const { error: deleteErr } = await admin
+        .from('profiles')
+        .delete()
+        .eq('id', candidateProfileId)
+      if (deleteErr) {
+        return {
+          ok: false,
+          error: `Card unclaimed, but could not delete test profile: ${deleteErr.message}`,
+        }
+      }
+    }
+
+    return {
+      ok: true,
+      cardCode: String(card.card_code || ''),
+      deletedUsername,
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export type SavePaymentSettingsResult =
+  | { ok: true; config: Record<TapVinciPaymentMethod, PaymentQrEntry> }
+  | { ok: false; error: string }
+
+const QR_BUCKET = 'profile-images'
+const MAX_QR_BYTES = 5 * 1024 * 1024
+
+/**
+ * Upload TapVinci GCash / Maya QR images and/or save account name & number on
+ * the brand `tapvinci` row so PaymentModal always reflects live payment details.
+ */
+export async function saveAdminPaymentSettingsAction(
+  formData: FormData
+): Promise<SavePaymentSettingsResult> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const admin = auth.admin
+    const { data: existingBrand, error: brandErr } = await admin
+      .from('profiles')
+      .select('id, gcash_qr_url, gcash_name, gcash_number, maya_qr_url, maya_name, maya_number')
+      .eq('username', 'tapvinci')
+      .maybeSingle()
+
+    if (brandErr) {
+      return { ok: false, error: `Could not read tapvinci payment settings: ${brandErr.message}` }
+    }
+    if (!existingBrand) {
+      return { ok: false, error: 'Brand profile "tapvinci" was not found.' }
+    }
+
+    const uploadQrFile = async (
+      fileEntry: FormDataEntryValue | null,
+      method: TapVinciPaymentMethod
+    ): Promise<string | null> => {
+      if (!(fileEntry instanceof File) || fileEntry.size === 0) return null
+      if (fileEntry.size > MAX_QR_BYTES) {
+        throw new Error(`${method.toUpperCase()} QR image exceeds 5 MB limit.`)
+      }
+      const extMatch = /\.([a-z0-9]+)$/i.exec(fileEntry.name || '')
+      const rawExt = extMatch?.[1]?.toLowerCase() || ''
+      const isValidMime = /^image\/(png|jpe?g|webp)$/i.test(fileEntry.type || '')
+      const isValidExt = /^(png|jpe?g|webp)$/.test(rawExt)
+      if (!isValidMime && !isValidExt) {
+        throw new Error(`${method.toUpperCase()} QR must be PNG, JPG, or WEBP.`)
+      }
+
+      const ext = isValidExt
+        ? rawExt === 'jpeg'
+          ? 'jpg'
+          : rawExt
+        : fileEntry.type === 'image/png'
+          ? 'png'
+          : fileEntry.type === 'image/webp'
+            ? 'webp'
+            : 'jpg'
+      const contentType =
+        fileEntry.type || (ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg')
+
+      const path = `tapvinci/payment/admin-${method}-qr-${Date.now()}.${ext}`
+      const buffer = Buffer.from(await fileEntry.arrayBuffer())
+      const { error: uploadErr } = await admin.storage
+        .from(QR_BUCKET)
+        .upload(path, buffer, { contentType, upsert: true, cacheControl: '3600' })
+
+      if (uploadErr) {
+        throw new Error(`Could not upload ${method.toUpperCase()} QR: ${uploadErr.message}`)
+      }
+      return admin.storage.from(QR_BUCKET).getPublicUrl(path).data.publicUrl
+    }
+
+    const uploadedGcashUrl = await uploadQrFile(formData.get('gcash_qr_file'), 'gcash')
+    const uploadedMayaUrl = await uploadQrFile(formData.get('maya_qr_file'), 'maya')
+
+    const removeGcashQr = String(formData.get('remove_gcash_qr') || '') === '1'
+    const removeMayaQr = String(formData.get('remove_maya_qr') || '') === '1'
+
+    const gcashName = String(formData.get('gcash_name') || '').trim() || null
+    const gcashNumber = String(formData.get('gcash_number') || '').trim() || null
+    const mayaName = String(formData.get('maya_name') || '').trim() || null
+    const mayaNumber = String(formData.get('maya_number') || '').trim() || null
+
+    const gcashQrUrl = uploadedGcashUrl
+      ? uploadedGcashUrl
+      : removeGcashQr
+        ? null
+        : (existingBrand.gcash_qr_url as string | null) ?? null
+    const mayaQrUrl = uploadedMayaUrl
+      ? uploadedMayaUrl
+      : removeMayaQr
+        ? null
+        : (existingBrand.maya_qr_url as string | null) ?? null
+
+    const { error: updateErr } = await admin
+      .from('profiles')
+      .update({
+        gcash_qr_url: gcashQrUrl,
+        gcash_name: gcashName,
+        gcash_number: gcashNumber,
+        maya_qr_url: mayaQrUrl,
+        maya_name: mayaName,
+        maya_number: mayaNumber,
+      })
+      .eq('id', existingBrand.id)
+
+    if (updateErr) {
+      return { ok: false, error: `Could not save payment settings: ${updateErr.message}` }
+    }
+
+    return {
+      ok: true,
+      config: {
+        gcash: {
+          ...PAYMENT_QR_CONFIG.gcash,
+          qrSrc: gcashQrUrl,
+          accountName: gcashName,
+          accountNumber: gcashNumber,
+        },
+        maya: {
+          ...PAYMENT_QR_CONFIG.maya,
+          qrSrc: mayaQrUrl,
+          accountName: mayaName,
+          accountNumber: mayaNumber,
+        },
+      },
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not save payment settings.'
     return { ok: false, error: message }
   }
 }

@@ -91,8 +91,8 @@ export async function GET(request: Request) {
               )
               if (claimed.ok) {
                 const dashPath = claimed.username
-                  ? `/dashboard?edit=${encodeURIComponent(claimed.username)}`
-                  : '/dashboard'
+                  ? `/dashboard?edit=${encodeURIComponent(claimed.username)}&claimed=${encodeURIComponent(cardCode)}`
+                  : `/dashboard?claimed=${encodeURIComponent(cardCode)}`
                 return redirectWithCookies(new URL(dashPath, baseUrl))
               }
               if (claimed.code === 'already_claimed') {
@@ -102,8 +102,8 @@ export async function GET(request: Request) {
               }
             } else if (cardStatus?.found && cardStatus.claimed && cardStatus.owned_by_me) {
               const dashPath = cardStatus.username
-                ? `/dashboard?edit=${encodeURIComponent(cardStatus.username)}`
-                : '/dashboard'
+                ? `/dashboard?edit=${encodeURIComponent(cardStatus.username)}&claimed=${encodeURIComponent(cardCode)}`
+                : `/dashboard?claimed=${encodeURIComponent(cardCode)}`
               return redirectWithCookies(new URL(dashPath, baseUrl))
             }
           }
