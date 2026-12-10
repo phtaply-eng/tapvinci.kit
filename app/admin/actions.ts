@@ -227,6 +227,20 @@ async function resolveAdminReceiptUrl(
   return trimmed
 }
 
+async function signProfileReceipts(
+  admin: AdminSupabase,
+  row: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const next: Record<string, unknown> = { ...row }
+  if (next.receipt_url) {
+    next.receipt_url = await resolveAdminReceiptUrl(admin, next.receipt_url)
+  }
+  if (next.payment_receipt_url) {
+    next.payment_receipt_url = await resolveAdminReceiptUrl(admin, next.payment_receipt_url)
+  }
+  return next
+}
+
 export type AdminReviewRecord = {
   id: string
   name: string
@@ -283,16 +297,7 @@ export async function listAdminDashboardDataAction(): Promise<AdminDashboardData
 
     const rawProfiles = (profilesData || []) as Record<string, unknown>[]
     const profiles = await Promise.all(
-      rawProfiles.map(async (row) => {
-        const next: Record<string, unknown> = { ...row }
-        if (next.receipt_url) {
-          next.receipt_url = await resolveAdminReceiptUrl(admin, next.receipt_url)
-        }
-        if (next.payment_receipt_url) {
-          next.payment_receipt_url = await resolveAdminReceiptUrl(admin, next.payment_receipt_url)
-        }
-        return next
-      })
+      rawProfiles.map((row) => signProfileReceipts(admin, row))
     )
 
     return {
@@ -746,7 +751,143 @@ export async function updateOrderAction(
       return { ok: false, error: 'Profile not found.' }
     }
 
-    return { ok: true, profile: data as Record<string, unknown> }
+    const signed = await signProfileReceipts(admin, data as Record<string, unknown>)
+    return { ok: true, profile: signed }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export type ApproveOrderResult =
+  | { ok: true; profile: Record<string, unknown>; cardCode: string | null }
+  | { ok: false; error: string }
+
+/**
+ * Approve a customer's payment in one step: marks payment_status='paid',
+ * activates the profile (is_active=true, deactivated_at=null), sets fulfillment
+ * to 'completed' (digital) or preserves/initializes 'pending' (card), clears
+ * any rejection note, and resolves any linked physical card code for /c/[cardId].
+ */
+export async function approveOrderAction(profileId: string): Promise<ApproveOrderResult> {
+  const id = typeof profileId === 'string' ? profileId.trim() : ''
+  if (!id) return { ok: false, error: 'Missing profile id.' }
+
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const admin = auth.admin
+    const { data: current, error: readErr } = await admin
+      .from('profiles')
+      .select('id, owner_id, paid_at, plan_tier, package, fulfillment, card_code')
+      .eq('id', id)
+      .maybeSingle()
+
+    if (readErr) return { ok: false, error: readErr.message }
+    if (!current) return { ok: false, error: 'Profile not found.' }
+
+    const rawTier = String(current.plan_tier || current.package || '').trim().toLowerCase()
+    const isDigital = rawTier === 'digital' || rawTier === 'digital_only'
+    const currentFul = String(current.fulfillment || '').trim().toLowerCase()
+    const nextFulfillment = isDigital
+      ? 'completed'
+      : currentFul === 'printing' || currentFul === 'shipped' || currentFul === 'completed'
+        ? currentFul
+        : 'pending'
+
+    const nowIso = new Date().toISOString()
+    const patch: Record<string, unknown> = {
+      payment_status: 'paid',
+      is_active: true,
+      deactivated_at: null,
+      paid_at: current.paid_at || nowIso,
+      payment_note: null,
+      fulfillment: nextFulfillment,
+    }
+    if (isDigital) {
+      patch.fulfilled_at = nowIso
+    }
+
+    const { data: updated, error: updErr } = await admin
+      .from('profiles')
+      .update(patch)
+      .eq('id', id)
+      .select()
+      .maybeSingle()
+
+    if (updErr) return { ok: false, error: `Could not approve order: ${updErr.message}` }
+    if (!updated) return { ok: false, error: 'Profile not found.' }
+
+    let cardCode: string | null =
+      typeof current.card_code === 'string' && current.card_code.trim()
+        ? current.card_code.trim()
+        : null
+    if (!cardCode) {
+      const { data: cardRow } = await admin
+        .from('cards')
+        .select('card_code')
+        .eq('profile_id', id)
+        .limit(1)
+        .maybeSingle()
+      if (cardRow?.card_code) {
+        cardCode = String(cardRow.card_code).trim()
+      } else if (current.owner_id) {
+        const { data: ownerCard } = await admin
+          .from('cards')
+          .select('card_code')
+          .eq('claimed_by', current.owner_id)
+          .limit(1)
+          .maybeSingle()
+        if (ownerCard?.card_code) cardCode = String(ownerCard.card_code).trim()
+      }
+    }
+
+    const signed = await signProfileReceipts(admin, updated as Record<string, unknown>)
+    return { ok: true, profile: signed, cardCode }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+/**
+ * Reject a customer's payment proof while keeping their profile inactive and
+ * recording the rejection reason on payment_note.
+ * Uses 'failed' in DB to honor existing profiles_payment_status_check constraints.
+ */
+export async function rejectOrderAction(
+  profileId: string,
+  reason?: string
+): Promise<UpdateOrderResult> {
+  const id = typeof profileId === 'string' ? profileId.trim() : ''
+  if (!id) return { ok: false, error: 'Missing profile id.' }
+
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  const cleanReason =
+    String(reason || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300) ||
+    'Payment proof could not be verified. Please check your reference and resend.'
+
+  try {
+    const admin = auth.admin
+    const { data, error } = await admin
+      .from('profiles')
+      .update({
+        payment_status: 'failed',
+        is_active: false,
+        payment_note: cleanReason,
+      })
+      .eq('id', id)
+      .select()
+      .maybeSingle()
+
+    if (error) return { ok: false, error: `Could not reject order: ${error.message}` }
+    if (!data) return { ok: false, error: 'Profile not found.' }
+
+    const signed = await signProfileReceipts(admin, data as Record<string, unknown>)
+    return { ok: true, profile: signed }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     return { ok: false, error: message }

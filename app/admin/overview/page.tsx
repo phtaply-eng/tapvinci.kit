@@ -7,7 +7,12 @@ import AdminSearchFilterBar, {
   AdminEmptyFilterState,
   FoundersBadge,
 } from '@/components/admin/AdminSearchFilterBar'
-import { listAdminDashboardDataAction, updateOrderAction } from '../actions'
+import {
+  approveOrderAction,
+  getSignedReceiptUrlAction,
+  listAdminDashboardDataAction,
+  rejectOrderAction,
+} from '../actions'
 import {
   DEFAULT_ADMIN_FILTERS,
   FULFILLMENT_STAGES,
@@ -18,6 +23,7 @@ import {
   getFoundersClubSet,
   getFulfillmentStatus,
   getOnboardingChecklist,
+  getOrderLifecycleStatus,
   getOrderNumber,
   getPaymentStatus,
   getPlanAmount,
@@ -31,6 +37,7 @@ import {
   isSoftDeletedProfile,
   matchesAdminFilters,
   parseValidDate,
+  sortPendingOrdersFirst,
   type AdminCardRow,
   type AdminFilterState,
   type AdminProfileRow,
@@ -146,8 +153,16 @@ export default function AdminOverview() {
     const awaitingPay = filteredRealAll.filter((p) => getPaymentStatus(p) === 'pending').length
     const failedPay = filteredRealAll.filter((p) => getPaymentStatus(p) === 'failed').length
 
-    // New payment to verify: non-demo profiles with payment_status === 'pending'.
-    const pendingVerifications = filteredRealAll.filter(isPendingVerification)
+    // New payment to verify: non-demo profiles with payment_status === 'pending' (newest first).
+    const pendingVerifications = filteredRealAll
+      .filter(isPendingVerification)
+      .sort(sortPendingOrdersFirst)
+
+    const orderRowsPool = showDemos ? nonDeleted : realAll
+    const recentOrders = orderRowsPool
+      .filter((p) => matchesAdminFilters(p, cards, filters, foundersSet))
+      .sort(sortPendingOrdersFirst)
+      .slice(0, 6)
 
     const allIncompleteProfiles = visible
       .map((p) => ({ profile: p, checklist: getOnboardingChecklist(p, cards) }))
@@ -180,22 +195,27 @@ export default function AdminOverview() {
       pendingVerifications,
       allIncompleteCount: allIncompleteProfiles.length,
       incompleteProfiles,
-      recent: filteredVisible.slice(0, 5),
+      recent: recentOrders,
     }
   }, [profiles, cards, showDemos, filters, foundersSet])
+
+  async function handleOpenReceipt(rawUrl: string) {
+    const res = await getSignedReceiptUrlAction(rawUrl).catch(() => null)
+    const targetUrl = res && res.ok ? res.url : rawUrl
+    if (targetUrl) {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer')
+    }
+  }
 
   async function handleMarkPaid(profile: AdminProfileRow) {
     const profileId = String(profile.id || '').trim()
     if (!profileId || payActionBusy) return
     setPayActionBusy(profile.username)
     const plan = getPlanInfo(profile)
-    const result = await updateOrderAction(profileId, {
-      payment_status: 'paid',
-      is_active: true,
-      paid_at: new Date().toISOString(),
-      payment_note: null,
-      fulfillment: plan.tier === 'card' ? 'pending' : 'completed',
-    }).catch(() => ({ ok: false as const, error: 'Could not reach the server.' }))
+    const result = await approveOrderAction(profileId).catch(() => ({
+      ok: false as const,
+      error: 'Could not reach the server.',
+    }))
     setPayActionBusy(null)
     if (!result.ok) return showToast('Failed: ' + result.error)
     setProfiles((list) =>
@@ -205,32 +225,41 @@ export default function AdminOverview() {
       fetch('/api/send-approval-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: profile.username }),
+        body: JSON.stringify({
+          username: profile.username,
+          cardCode: result.cardCode ?? undefined,
+        }),
         keepalive: true,
       }).catch(() => {})
     }
     showToast(
       plan.tier === 'card'
-        ? `${profile.username} marked Paid & added to Print Queue!`
-        : `${profile.username} marked Paid & profile is now live!`
+        ? `${profile.username} approved & added to Print Queue!`
+        : `${profile.username} approved & profile is now live!`
     )
   }
 
   async function handleAskResend(profile: AdminProfileRow) {
     const profileId = String(profile.id || '').trim()
     if (!profileId || payActionBusy) return
+    const entered = window.prompt(
+      `Reject payment for /${profile.username}? Enter rejection reason to save & show the customer:`,
+      String(profile.payment_note || '').trim() ||
+        'Payment proof could not be verified. Please check your reference and resend.'
+    )
+    if (entered === null) return
+
     setPayActionBusy(profile.username)
-    const result = await updateOrderAction(profileId, {
-      payment_status: 'unpaid',
-      is_active: false,
-      payment_note: 'Your reference was not found, please check and resend.',
-    }).catch(() => ({ ok: false as const, error: 'Could not reach the server.' }))
+    const result = await rejectOrderAction(profileId, entered).catch(() => ({
+      ok: false as const,
+      error: 'Could not reach the server.',
+    }))
     setPayActionBusy(null)
     if (!result.ok) return showToast('Failed: ' + result.error)
     setProfiles((list) =>
       list.map((r) => (r.id === profileId ? { ...r, ...(result.profile as AdminProfileRow) } : r))
     )
-    showToast(`Asked ${profile.username} to check and resend reference`)
+    showToast(`Rejected ${profile.username} — reason saved & profile kept inactive`)
   }
 
   const reviewAvg = reviews.length
@@ -466,15 +495,14 @@ export default function AdminOverview() {
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 {receipt && (
-                                  <a
-                                    href={receipt}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleOpenReceipt(receipt)}
                                     className="ac-mini !inline-flex items-center"
                                   >
                                     <i className="fa-solid fa-receipt mr-1.5" aria-hidden="true" />
                                     Receipt
-                                  </a>
+                                  </button>
                                 )}
                                 <button
                                   type="button"
@@ -482,7 +510,7 @@ export default function AdminOverview() {
                                   disabled={busy}
                                   className="ac-mini ac-mini-red disabled:opacity-50"
                                 >
-                                  Ask to Resend
+                                  Reject
                                 </button>
                                 <button
                                   type="button"
@@ -490,7 +518,7 @@ export default function AdminOverview() {
                                   disabled={busy}
                                   className="ac-mini ac-mini-gold disabled:opacity-50"
                                 >
-                                  {busy ? 'Saving...' : 'Mark as Paid'}
+                                  {busy ? 'Saving...' : 'Approve'}
                                 </button>
                               </div>
                             </div>
@@ -720,6 +748,17 @@ export default function AdminOverview() {
                       const demoRow = isDemoProfile(p)
                       const pay = getPaymentStatus(p)
                       const ful = getFulfillmentStatus(p)
+                      const status = getOrderLifecycleStatus(p)
+                      const payLabel =
+                        status === 'rejected'
+                          ? 'REJECTED'
+                          : status === 'fulfilled'
+                            ? 'FULFILLED'
+                            : pay.toUpperCase()
+                      const badgeCls =
+                        status === 'fulfilled'
+                          ? 'ac-pay-paid'
+                          : `ac-pay-${pay}`
                       return (
                         <tr key={p.username} className="ac-row">
                           <td>
@@ -755,17 +794,30 @@ export default function AdminOverview() {
                           <td>
                             {demoRow ? (
                               <>
-                                {badge(`ac-pay-${pay}`, `DEMO (${pay.toUpperCase()})`, DEMO_PAY_STYLE)}
+                                {badge(badgeCls, `DEMO (${payLabel})`, DEMO_PAY_STYLE)}
                                 <p className="text-[10px] text-[#A1A1A1] mt-1 whitespace-nowrap">
                                   Demo — not in sales
                                 </p>
                               </>
                             ) : (
-                              badge(`ac-pay-${pay}`, pay.toUpperCase())
+                              <>
+                                {badge(badgeCls, payLabel)}
+                                {status === 'rejected' && p.payment_note && (
+                                  <p
+                                    className="text-[10px] text-red-300 mt-1 max-w-[180px] truncate"
+                                    title={String(p.payment_note)}
+                                  >
+                                    {String(p.payment_note)}
+                                  </p>
+                                )}
+                              </>
                             )}
                           </td>
                           <td>
-                            {badge(`ac-ful-${ful}`, ful.toUpperCase())}
+                            {badge(
+                              `ac-ful-${ful}`,
+                              ful === 'completed' ? 'FULFILLED' : ful.toUpperCase()
+                            )}
                             {p.courier && (
                               <p className="text-[10px] text-[#A1A1A1] mt-1 whitespace-nowrap">
                                 {p.courier}

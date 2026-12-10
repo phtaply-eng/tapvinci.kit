@@ -104,7 +104,7 @@ export default function AdminSearchFilterBar({
           <option value="all">Payment: All</option>
           <option value="paid">Paid</option>
           <option value="pending">Pending</option>
-          <option value="unpaid">Unpaid</option>
+          <option value="unpaid">Unpaid / Rejected</option>
         </select>
 
         <select
@@ -119,7 +119,7 @@ export default function AdminSearchFilterBar({
           <option value="pending">Pending</option>
           <option value="printing">Printing</option>
           <option value="shipped">Shipped</option>
-          <option value="completed">Completed</option>
+          <option value="completed">Fulfilled</option>
         </select>
 
         <button

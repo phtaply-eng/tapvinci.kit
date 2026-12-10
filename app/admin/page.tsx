@@ -17,6 +17,7 @@ import {
   formatMoney,
   getFoundersClubSet,
   getFulfillmentStatus,
+  getOrderLifecycleStatus,
   getOrderNumber,
   getOnboardingChecklist,
   getPaymentStatus,
@@ -26,16 +27,20 @@ import {
   isCardToPrint,
   isDemoProfile,
   isFoundersClubMember,
+  isSoftDeletedProfile,
   matchesAdminFilters,
+  sortPendingOrdersFirst,
   type AdminCardRow,
   type AdminFilterState,
 } from '@/lib/admin-helpers'
 import {
+  approveOrderAction,
   createDemoAccountAction,
   deleteReviewAction,
   deleteUserAction,
   getSignedReceiptUrlAction,
   listAdminDashboardDataAction,
+  rejectOrderAction,
   resetViewsAsAdmin,
   toggleReviewApprovalAction,
   toggleVipAction,
@@ -894,12 +899,11 @@ export default function AdminPage() {
 
   const baseOrders = useMemo(() => {
     return profiles.filter((p) => {
-      const inactive = p.is_active === false
-      const isPendingReceipt = p.payment_status === 'pending' && !!p.receipt_url
+      const deleted = isSoftDeletedProfile(p)
       if (showDeleted) {
-        if (!inactive || isPendingReceipt) return false
+        if (!deleted) return false
       } else {
-        if (inactive && !isPendingReceipt) return false
+        if (deleted) return false
       }
       if (!showDemos && isDemo(p)) return false
       if (effectiveDemoFilter === 'real' && isDemo(p)) return false
@@ -914,11 +918,11 @@ export default function AdminPage() {
       return matchesAdminFilters(p, cards, orderFilters, foundersSet)
     })
     const dir = oAsc ? 1 : -1
-    return list.sort((a, b) =>
-      oSort === 'amount'
-        ? (amountOf(a) - amountOf(b)) * dir
-        : ((parseDate(a.created_at)?.getTime() || 0) - (parseDate(b.created_at)?.getTime() || 0)) * dir
-    )
+    return list.sort((a, b) => {
+      if (oSort === 'amount') return (amountOf(a) - amountOf(b)) * dir
+      if (!oAsc) return sortPendingOrdersFirst(a, b)
+      return ((parseDate(a.created_at)?.getTime() || 0) - (parseDate(b.created_at)?.getTime() || 0)) * dir
+    })
   }, [baseOrders, vipFulOnly, cards, orderFilters, foundersSet, oSort, oAsc])
 
   // Stats & pipeline counts stay consistent with the filtered orders list
@@ -1153,16 +1157,58 @@ export default function AdminPage() {
   }
 
   async function handleApprove(p: Row) {
-    await updateOrder(p, { payment_status: 'paid', is_active: true, paid_at: new Date().toISOString() }, 'Approved & Activated')
-    
+    const profileId = (p.id || '').toString().trim()
+    if (!profileId) return showToast('This profile has no linked login account')
+
+    setBusyAction(true)
+    const result = await approveOrderAction(profileId).catch(() => ({
+      ok: false as const,
+      error: 'Could not reach the server. Please try again.',
+    }))
+    setBusyAction(false)
+    if (!result.ok) return showToast('Approve failed: ' + result.error)
+
+    setProfiles((list) =>
+      list.map((r) => (r.id === profileId ? { ...r, ...(result.profile as Row) } : r))
+    )
+    showToast('Approved & Activated')
+
     try {
       fetch('/api/send-approval-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: p.username }),
+        body: JSON.stringify({
+          username: p.username,
+          cardCode: result.cardCode ?? undefined,
+        }),
         keepalive: true,
       }).catch(() => {})
     } catch {}
+  }
+
+  async function handleReject(p: Row) {
+    const profileId = (p.id || '').toString().trim()
+    if (!profileId) return showToast('This profile has no linked login account')
+
+    const reason = window.prompt(
+      `Reject payment for /${p.username}? Enter rejection reason to show customer & admin:`,
+      String(p.payment_note || '').trim() ||
+        'Payment proof could not be verified. Please check your reference and resend.'
+    )
+    if (reason === null) return
+
+    setBusyAction(true)
+    const result = await rejectOrderAction(profileId, reason).catch(() => ({
+      ok: false as const,
+      error: 'Could not reach the server. Please try again.',
+    }))
+    setBusyAction(false)
+    if (!result.ok) return showToast('Reject failed: ' + result.error)
+
+    setProfiles((list) =>
+      list.map((r) => (r.id === profileId ? { ...r, ...(result.profile as Row) } : r))
+    )
+    showToast(`Rejected ${p.username} — profile kept inactive`)
   }
 
   if (!checked || !isAuthed) return <div className="min-h-screen bg-[#050505]" />
@@ -1391,14 +1437,29 @@ export default function AdminPage() {
                           </td>
                           <td>
                             <select value={isDemo(p) ? 'demo' : pay} onChange={(e) => handlePaymentSelect(p, e.target.value)} aria-label="Payment status" className={`ac-badge ac-pay-${pay}`} style={isDemo(p) ? DEMO_PAY_STYLE : undefined}>
-                              {PAY_OPTIONS.map((o) => <option key={o} value={o}>{o.toUpperCase()}</option>)}
+                              {PAY_OPTIONS.map((o) => <option key={o} value={o}>{o === 'failed' ? 'REJECTED' : o.toUpperCase()}</option>)}
                               <option value="demo">VIP</option>
                             </select>
-                            <p className="text-[10px] text-[#A1A1A1] mt-1 whitespace-nowrap">{isDemo(p) ? 'VIP - not counted in sales' : pay === 'paid' ? formatDateTime(p.paid_at || p.created_at) : pay === 'pending' ? 'Awaiting confirmation' : 'Payment failed'}</p>
+                            <p className="text-[10px] text-[#A1A1A1] mt-1 whitespace-nowrap">
+                              {isDemo(p)
+                                ? 'VIP - not counted in sales'
+                                : getOrderLifecycleStatus(p) === 'fulfilled'
+                                  ? `Fulfilled · ${formatDateTime(p.fulfilled_at || p.paid_at || p.created_at)}`
+                                  : pay === 'paid'
+                                    ? formatDateTime(p.paid_at || p.created_at)
+                                    : pay === 'pending'
+                                      ? 'Pending verification'
+                                      : 'Rejected (profile inactive)'}
+                            </p>
+                            {pay === 'failed' && p.payment_note && (
+                              <p className="text-[10px] text-red-300 mt-0.5 max-w-[190px] truncate" title={String(p.payment_note)}>
+                                Reason: {String(p.payment_note)}
+                              </p>
+                            )}
                           </td>
                           <td>
                             <select value={ful} onChange={(e) => setFulfillment(p, e.target.value as FulStatus)} aria-label="Fulfillment" className={`ac-badge ac-ful-${ful}`} style={ful === 'vip' ? VIP_FUL_STYLE : undefined}>
-                              {FUL_OPTIONS.map((o) => <option key={o} value={o}>{o.charAt(0).toUpperCase() + o.slice(1)}</option>)}
+                              {FUL_OPTIONS.map((o) => <option key={o} value={o}>{o === 'completed' ? 'Fulfilled' : o.charAt(0).toUpperCase() + o.slice(1)}</option>)}
                             </select>
                             <p className="text-[10px] text-[#A1A1A1] mt-1 whitespace-nowrap">{p.fulfilled_at ? `Updated ${formatDateTime(p.fulfilled_at)}` : plan.tier === 'digital' ? 'No card to print' : 'Not started'}</p>
                             {(p.courier || p.tracking_number) && (
@@ -1428,19 +1489,31 @@ export default function AdminPage() {
                               <button onClick={() => handleDeleteConfirm(p)} title="Delete or deactivate client" aria-label="Delete client" className="ac-icon ac-icon-red"><i className="fa-solid fa-trash" /></button>
                               <button onClick={() => handleGenerateQR(p)} title="Generate QR" aria-label="Generate QR" className="ac-icon ac-icon-gold"><i className="fa-solid fa-qrcode" /></button>
                               
-                              {p.receipt_url && (
+                              {(p.payment_receipt_url || p.receipt_url) && (
                                 <button
                                   onClick={async () => {
-                                    const res = await getSignedReceiptUrlAction(p.receipt_url!).catch(() => null)
-                                    setReceiptModal({ isOpen: true, url: res && res.ok ? res.url : p.receipt_url!, username: p.username })
+                                    const rawUrl = String(p.payment_receipt_url || p.receipt_url)
+                                    const res = await getSignedReceiptUrlAction(rawUrl).catch(() => null)
+                                    setReceiptModal({ isOpen: true, url: res && res.ok ? res.url : rawUrl, username: p.username })
                                   }}
-                                  title="View Payment Receipt"
-                                  aria-label="View Payment Receipt"
+                                  title="View Private Payment Receipt"
+                                  aria-label="View Private Payment Receipt"
                                   className="ac-icon"
                                   style={{ color: '#fbbf24', borderColor: 'rgba(251, 191, 36, 0.3)' }}
                                 >
                                   <i className="fa-solid fa-receipt" />
                                 </button>
+                              )}
+
+                              {!isDemo(p) && pay !== 'paid' && !isSoftDeletedProfile(p) && (
+                                <>
+                                  <button onClick={() => void handleApprove(p)} disabled={busyAction} className="ac-mini ac-mini-gold">
+                                    Approve
+                                  </button>
+                                  <button onClick={() => void handleReject(p)} disabled={busyAction} className="ac-mini ac-mini-red">
+                                    Reject
+                                  </button>
+                                </>
                               )}
                               
                               <button onClick={() => { if (!openInvoice(p)) showToast('Allow pop-ups to open the invoice') }} title="Download PDF invoice" aria-label="Download PDF invoice" className="ac-icon"><i className="fa-solid fa-file-pdf" /></button>
@@ -2399,16 +2472,23 @@ export default function AdminPage() {
               />
             </div>
             
-            <div className="mt-6 flex gap-3">
-              <button onClick={() => window.open(receiptModal.url, '_blank')} className="flex-1 py-3 rounded-xl bg-[#2A2A2A] text-white font-bold text-sm hover:bg-[#333]">
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button onClick={() => window.open(receiptModal.url, '_blank', 'noopener,noreferrer')} className="flex-1 py-3 rounded-xl bg-[#2A2A2A] text-white font-bold text-sm hover:bg-[#333]">
                 Open Full Image
               </button>
               <button onClick={() => {
                 const p = profiles.find(x => x.username === receiptModal.username)
-                if(p) handleApprove(p)
                 setReceiptModal(null)
+                if (p) void handleReject(p)
+              }} className="flex-1 py-3 rounded-xl border border-[#ef4444]/40 bg-[#ef4444]/15 text-[#f87171] font-bold text-sm hover:bg-[#ef4444]/25">
+                Reject
+              </button>
+              <button onClick={() => {
+                const p = profiles.find(x => x.username === receiptModal.username)
+                setReceiptModal(null)
+                if (p) void handleApprove(p)
               }} className="flex-1 py-3 rounded-xl bg-[#E8C766] text-black font-bold text-sm hover:bg-[#D4AF37]">
-                Approve & Activate
+                Approve &amp; Activate
               </button>
             </div>
           </div>

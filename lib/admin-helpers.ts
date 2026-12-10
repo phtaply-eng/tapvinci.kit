@@ -160,8 +160,33 @@ export function getPlanInfo(p: AdminProfileRow) {
 export function getPaymentStatus(p: AdminProfileRow): PaymentStatus {
   const raw = String(p.payment_status || '').trim().toLowerCase()
   if (raw === 'pending') return 'pending'
-  if (raw === 'failed' || raw === 'unpaid') return 'failed'
+  if (raw === 'failed' || raw === 'unpaid' || raw === 'rejected') return 'failed'
   return 'paid'
+}
+
+export type OrderLifecycleStatus = 'pending' | 'paid' | 'rejected' | 'fulfilled'
+
+export function isOrderRejected(p: AdminProfileRow): boolean {
+  const raw = String(p.payment_status || '').trim().toLowerCase()
+  if (raw === 'rejected' || raw === 'failed') return true
+  return raw === 'unpaid' && Boolean(String(p.payment_note || '').trim())
+}
+
+export function getOrderLifecycleStatus(p: AdminProfileRow): OrderLifecycleStatus {
+  const pay = getPaymentStatus(p)
+  if (pay === 'pending') return 'pending'
+  if (pay === 'failed') return 'rejected'
+  if (getFulfillmentStatus(p) === 'completed') return 'fulfilled'
+  return 'paid'
+}
+
+export function sortPendingOrdersFirst(a: AdminProfileRow, b: AdminProfileRow): number {
+  const aPending = getPaymentStatus(a) === 'pending' ? 0 : 1
+  const bPending = getPaymentStatus(b) === 'pending' ? 0 : 1
+  if (aPending !== bPending) return aPending - bPending
+  const ta = parseValidDate(a.payment_submitted_at || a.created_at)?.getTime() ?? 0
+  const tb = parseValidDate(b.payment_submitted_at || b.created_at)?.getTime() ?? 0
+  return tb - ta
 }
 
 export type PlanFilter = 'all' | 'digital' | 'card' | 'founders'

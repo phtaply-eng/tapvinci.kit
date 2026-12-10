@@ -205,14 +205,8 @@ export default function CreateProfileClient({
               console.error('[CreateProfile] Receipt upload Supabase error:', uploadError)
               throw new Error(uploadError.message || 'Receipt upload failed.')
             }
-            const { data: signedData, error: signedError } = await supabase.storage
-              .from(RECEIPT_BUCKET)
-              .createSignedUrl(path, 3600)
-            if (signedError || !signedData?.signedUrl) {
-              console.error('[CreateProfile] Receipt signed URL error:', signedError)
-              throw new Error('Could not create secure receipt link.')
-            }
-            receiptUrl = signedData.signedUrl
+            // Store private bucket reference only; Admin resolves 1h signed URLs server-side.
+            receiptUrl = `storage://${RECEIPT_BUCKET}/${path}`
           } catch (uploadErr) {
             console.error('[CreateProfile] Stored receipt upload error:', uploadErr)
             throw uploadErr instanceof Error

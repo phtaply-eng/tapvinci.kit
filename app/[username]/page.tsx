@@ -312,7 +312,7 @@ function getProfilePublicState(row: ProfileRow): 'public' | 'pending' | 'blocked
   if (isDemoProfile(row)) return 'public'
   const pay = String(row.payment_status || '').trim().toLowerCase()
   if (pay === 'pending') return 'pending'
-  if (row.is_active === false || pay === 'unpaid' || pay === 'failed') return 'blocked'
+  if (row.is_active === false || pay === 'unpaid' || pay === 'failed' || pay === 'rejected') return 'blocked'
   return 'public'
 }
 

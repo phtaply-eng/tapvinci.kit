@@ -7,7 +7,13 @@ import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { useSearchParams } from 'next/navigation'
 import { useAdmin } from '@/components/admin/AdminContext'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
-import { updateOrderAction, uploadAdminImageAction } from '@/app/admin/actions'
+import {
+  approveOrderAction,
+  getSignedReceiptUrlAction,
+  rejectOrderAction,
+  updateOrderAction,
+  uploadAdminImageAction,
+} from '@/app/admin/actions'
 import {
   DEFAULT_ADMIN_FILTERS,
   SITE_URL,
@@ -20,6 +26,7 @@ import {
   getFulfillmentStatus,
   getMessengerUrl,
   getOnboardingChecklist,
+  getOrderLifecycleStatus,
   getPaymentStatus,
   getPlanInfo,
   hasActiveAdminFilters,
@@ -27,6 +34,7 @@ import {
   isFoundersClubMember,
   isSoftDeletedProfile,
   matchesAdminFilters,
+  sortPendingOrdersFirst,
   type AdminCardRow,
   type AdminFilterState,
   type AdminProfileRow,
@@ -126,11 +134,13 @@ export default function BusinessProfilesSection({
     }))
   }, [scopedProfiles, cards])
 
-  // Matches search + dropdown filters first so stats & tabs stay consistent with the active filters.
+  // Matches search + dropdown filters first, keeping pending orders at the top.
   const enriched = useMemo(() => {
-    return baseEnriched.filter(({ profile }) =>
-      matchesAdminFilters(profile, cards, profileFilters, foundersSet)
-    )
+    return baseEnriched
+      .filter(({ profile }) =>
+        matchesAdminFilters(profile, cards, profileFilters, foundersSet)
+      )
+      .sort((a, b) => sortPendingOrdersFirst(a.profile, b.profile))
   }, [baseEnriched, cards, profileFilters, foundersSet])
 
   // Open the requested ?profile=username directly (e.g. clicked from Needs Your Attention).
@@ -260,18 +270,23 @@ export default function BusinessProfilesSection({
     toast('Email saved — checklist updated!')
   }
 
+  async function handleOpenReceipt(rawUrl: string) {
+    const res = await getSignedReceiptUrlAction(rawUrl).catch(() => null)
+    const targetUrl = res && res.ok ? res.url : rawUrl
+    if (targetUrl) {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer')
+    }
+  }
+
   async function handleMarkPaid(profile: AdminProfileRow) {
     const profileId = String(profile.id || '').trim()
     if (!profileId || payActionBusy) return
     setPayActionBusy(profile.username)
     const plan = getPlanInfo(profile)
-    const result = await updateOrderAction(profileId, {
-      payment_status: 'paid',
-      is_active: true,
-      paid_at: new Date().toISOString(),
-      payment_note: null,
-      fulfillment: plan.tier === 'card' ? 'pending' : 'completed',
-    }).catch(() => ({ ok: false as const, error: 'Could not mark as paid.' }))
+    const result = await approveOrderAction(profileId).catch(() => ({
+      ok: false as const,
+      error: 'Could not approve order.',
+    }))
     setPayActionBusy(null)
     if (!result.ok) return toast(result.error)
     onProfileUpdated(result.profile as AdminProfileRow)
@@ -279,30 +294,39 @@ export default function BusinessProfilesSection({
       fetch('/api/send-approval-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: profile.username }),
+        body: JSON.stringify({
+          username: profile.username,
+          cardCode: result.cardCode ?? undefined,
+        }),
         keepalive: true,
       }).catch(() => {})
     }
     toast(
       plan.tier === 'card'
-        ? `${profile.username} marked Paid & added to Print Queue!`
-        : `${profile.username} marked Paid & profile is now live!`
+        ? `${profile.username} approved & added to Print Queue!`
+        : `${profile.username} approved & profile is now live!`
     )
   }
 
   async function handleAskResend(profile: AdminProfileRow) {
     const profileId = String(profile.id || '').trim()
     if (!profileId || payActionBusy) return
+    const entered = window.prompt(
+      `Reject payment for /${profile.username}? Enter rejection reason to save & show the customer:`,
+      String(profile.payment_note || '').trim() ||
+        'Payment proof could not be verified. Please check your reference and resend.'
+    )
+    if (entered === null) return
+
     setPayActionBusy(profile.username)
-    const result = await updateOrderAction(profileId, {
-      payment_status: 'unpaid',
-      is_active: false,
-      payment_note: 'Your reference was not found, please check and resend.',
-    }).catch(() => ({ ok: false as const, error: 'Could not update payment status.' }))
+    const result = await rejectOrderAction(profileId, entered).catch(() => ({
+      ok: false as const,
+      error: 'Could not reject order.',
+    }))
     setPayActionBusy(null)
     if (!result.ok) return toast(result.error)
     onProfileUpdated(result.profile as AdminProfileRow)
-    toast(`Asked ${profile.username} to check and resend reference`)
+    toast(`Rejected ${profile.username} — reason saved & profile kept inactive`)
   }
 
   async function uploadQrQuickFix(files: FileList | null, kind: 'gcash' | 'maya') {
@@ -543,9 +567,20 @@ export default function BusinessProfilesSection({
                         {checklist.linkedCard?.card_code || 'No card linked'}
                       </p>
                       <p className="text-[10px] text-[#A1A1A1] uppercase mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <span>{plan.label} · {pay} · {ful}</span>
+                        <span>
+                          {plan.label} · {getOrderLifecycleStatus(profile)} ·{' '}
+                          {ful === 'completed' ? 'fulfilled' : ful}
+                        </span>
                         {isFoundersClubMember(profile, foundersSet) && <FoundersBadge />}
                       </p>
+                      {pay === 'failed' && profile.payment_note && (
+                        <p
+                          className="text-[10px] text-red-300 mt-0.5 max-w-[220px] truncate"
+                          title={String(profile.payment_note)}
+                        >
+                          Rejected: {String(profile.payment_note)}
+                        </p>
+                      )}
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
                       <div className="flex flex-wrap gap-1.5">
@@ -571,14 +606,24 @@ export default function BusinessProfilesSection({
                           Send reminder
                         </button>
                         {!isDemoProfile(profile) && pay !== 'paid' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleMarkPaid(profile)}
-                            disabled={payActionBusy === profile.username}
-                            className="ac-mini ac-mini-gold disabled:opacity-50"
-                          >
-                            {payActionBusy === profile.username ? 'Saving...' : 'Mark as Paid'}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleMarkPaid(profile)}
+                              disabled={payActionBusy === profile.username}
+                              className="ac-mini ac-mini-gold disabled:opacity-50"
+                            >
+                              {payActionBusy === profile.username ? 'Saving...' : 'Approve'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleAskResend(profile)}
+                              disabled={payActionBusy === profile.username}
+                              className="ac-mini ac-mini-red disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -692,19 +737,24 @@ export default function BusinessProfilesSection({
                                 : 'text-red-300'
                           }
                         >
-                          {selectedEntry.pay.toUpperCase()}
+                          {getOrderLifecycleStatus(selectedEntry.profile).toUpperCase()}
                         </b>
                       </p>
+                      {selectedEntry.pay === 'failed' && selectedEntry.profile.payment_note && (
+                        <p className="text-xs text-red-300 mt-1">
+                          Rejection reason: {String(selectedEntry.profile.payment_note)}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {selectedEntry.pay === 'pending' && (
+                      {selectedEntry.pay !== 'paid' && (
                         <button
                           type="button"
                           onClick={() => void handleAskResend(selectedEntry.profile)}
                           disabled={payActionBusy === selectedEntry.profile.username}
                           className="ac-mini ac-mini-red disabled:opacity-50"
                         >
-                          Ask to Resend
+                          Reject
                         </button>
                       )}
                       {selectedEntry.pay !== 'paid' && (
@@ -716,7 +766,7 @@ export default function BusinessProfilesSection({
                         >
                           {payActionBusy === selectedEntry.profile.username
                             ? 'Saving...'
-                            : 'Mark as Paid'}
+                            : 'Approve'}
                         </button>
                       )}
                     </div>
@@ -746,17 +796,20 @@ export default function BusinessProfilesSection({
                       </div>
                       {(selectedEntry.profile.payment_receipt_url ||
                         selectedEntry.profile.receipt_url) && (
-                        <a
-                          href={String(
-                            selectedEntry.profile.payment_receipt_url ||
-                              selectedEntry.profile.receipt_url
-                          )}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleOpenReceipt(
+                              String(
+                                selectedEntry.profile.payment_receipt_url ||
+                                  selectedEntry.profile.receipt_url
+                              )
+                            )
+                          }
                           className="ac-mini !inline-flex items-center"
                         >
-                          View Receipt →
-                        </a>
+                          View Private Receipt →
+                        </button>
                       )}
                     </div>
                   )}
