@@ -310,7 +310,6 @@ export default function TaplyTemplate({
   }
 
   const getTheme = () => {
-    const t = localProfile.theme || 'gold'
     if (!isDark) {
       return {
         bg: '#f1f5f9',
@@ -320,27 +319,12 @@ export default function TaplyTemplate({
         light: true,
       }
     }
-    switch (t) {
-      case 'purple':
-      case 'blue':
-      case 'green':
-      case 'pink':
-      case 'orange':
-        return {
-          bg: '#050505',
-          card: '#151515',
-          glow: `radial-gradient(600px circle at 50% -10%, ${accent}44, transparent 60%)`,
-          shadow: `0 20px 80px rgba(0,0,0,0.8), 0 0 60px ${accent}30`,
-          light: false,
-        }
-      default:
-        return {
-          bg: '#050505',
-          card: '#151515',
-          glow: `radial-gradient(600px circle at 50% -10%, ${accent}44, transparent 60%)`,
-          shadow: `0 20px 80px rgba(0,0,0,0.8), 0 0 60px ${accent}30`,
-          light: false,
-        }
+    return {
+      bg: '#050505',
+      card: '#151515',
+      glow: `radial-gradient(600px circle at 50% -10%, ${accent}44, transparent 60%)`,
+      shadow: `0 20px 80px rgba(0,0,0,0.8), 0 0 60px ${accent}30`,
+      light: false,
     }
   }
   const th = getTheme()

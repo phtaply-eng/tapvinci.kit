@@ -58,6 +58,6 @@ export const THEMES = [
   { id: 'purple', name: 'Midnight Purple', hex: '#a855f7', desc: 'Creative night' },
   { id: 'blue', name: 'Ocean Blue', hex: '#2563eb', desc: 'Trust & depth' },
   { id: 'green', name: 'Forest Green', hex: '#22c55e', desc: 'Growth' },
-  { id: 'rose', name: 'Rose Gold', hex: '#f43f5e', desc: 'Bold' },
+  { id: 'pink', name: 'Sunset Pink', hex: '#ec4899', desc: 'Bold / Creator' },
   { id: 'orange', name: 'Sunset Orange', hex: '#f97316', desc: 'Energy' },
 ] as const

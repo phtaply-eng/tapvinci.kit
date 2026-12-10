@@ -297,11 +297,7 @@ table{width:100%;border-collapse:collapse;margin-top:28px}td,th{padding:10px 8px
 
 export default function AdminPage() {
   const router = useRouter()
-  const { authed: isAuthed, authChecked: checked, showDemos, markAuthed, logout: adminLogout } = useAdmin()
-  const [password, setPassword] = useState('')
-  const [authError, setAuthError] = useState('')
-  const [pwSet, setPwSet] = useState<boolean | null>(null)
-  const [authBusy, setAuthBusy] = useState(false)
+  const { authed: isAuthed, authChecked: checked, showDemos, logout: adminLogout } = useAdmin()
 
   const [profiles, setProfiles] = useState<Row[]>([])
   const [cards, setCards] = useState<AdminCardRow[]>([])
@@ -380,15 +376,6 @@ export default function AdminPage() {
   }, [])
 
   useEffect(() => {
-    let alive = true
-    fetch('/api/admin/status', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : { pwSet: false }))
-      .then((data) => { if (alive) setPwSet(!!data?.pwSet) })
-      .catch(() => { if (alive) setPwSet(false) })
-    return () => { alive = false }
-  }, [])
-
-  useEffect(() => {
     const onHash = () => setView(window.location.hash === '#profiles' ? 'profiles' : 'orders')
     onHash()
     window.addEventListener('hashchange', onHash)
@@ -437,39 +424,6 @@ export default function AdminPage() {
       fetchReviews()
     }
   }, [isAuthed, fetchProfiles])
-
-  const checkPassword = async () => {
-    if (pwSet === false) {
-      setAuthError('Admin password is not set. Set ADMIN_PASSWORD in .env.local / Vercel, then redeploy.')
-      return
-    }
-    if (!password) {
-      setAuthError('Enter the admin password.')
-      return
-    }
-    setAuthBusy(true)
-    setAuthError('')
-    try {
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      })
-      if (res.ok) {
-        markAuthed()
-        setPassword('')
-      } else if (res.status === 401) {
-        setAuthError('Wrong password.')
-      } else {
-        const data = await res.json().catch(() => ({}))
-        setAuthError(data?.error || 'Login failed. Please try again.')
-      }
-    } catch {
-      setAuthError('Could not reach the server. Please try again.')
-    } finally {
-      setAuthBusy(false)
-    }
-  }
 
   const logout = async () => {
     setProfiles([])
@@ -1211,41 +1165,7 @@ export default function AdminPage() {
     } catch {}
   }
 
-  if (!checked) return <div className="min-h-screen bg-[#050505]" />
-
-  if (!isAuthed) {
-    return (
-      <div className="min-h-screen bg-[#050505] text-white flex items-center justify-center p-4">
-        <form
-          onSubmit={(e) => { e.preventDefault(); checkPassword() }}
-          className="w-full max-w-sm bg-[#121214] border border-[#2A2A2A] rounded-3xl p-6 space-y-4"
-        >
-          <div className="text-center">
-            <div className="w-12 h-12 mx-auto mb-3 rounded-full bg-[#D4AF37] text-black flex items-center justify-center">
-              <i className="fa-solid fa-lock"></i>
-            </div>
-            <h1 className="text-xl font-bold">TapVinci Admin</h1>
-            <p className="text-xs text-gray-500 mt-1">Internal use only</p>
-          </div>
-          <input
-            type="password"
-            autoFocus
-            placeholder="Admin Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full h-11 bg-[#1E1E20] border border-[#2A2A2A] focus:border-[#D4AF37] outline-none rounded-xl px-3 text-sm"
-          />
-          {pwSet === false && !authError && (
-            <p className="text-xs text-amber-400" role="status">Admin password is not set. Set ADMIN_PASSWORD in .env.local / Vercel, then redeploy.</p>
-          )}
-          {authError && <p className="text-xs text-red-400" role="alert">{authError}</p>}
-          <button type="submit" disabled={authBusy} className="w-full h-11 rounded-xl bg-[#E8C766] hover:bg-[#D4AF37] disabled:opacity-60 text-black font-bold text-sm transition">
-            {authBusy ? 'Checking...' : 'Enter Admin'}
-          </button>
-        </form>
-      </div>
-    )
-  }
+  if (!checked || !isAuthed) return <div className="min-h-screen bg-[#050505]" />
 
   return (
     <div className="min-h-screen bg-[#050505] text-white p-4 md:p-8">
@@ -1255,7 +1175,7 @@ export default function AdminPage() {
           <div className="flex flex-wrap justify-between items-start gap-4 mb-6">
             <div>
               <h1 className="ac-title text-2xl md:text-[28px] font-bold">Orders &amp; Sales Management Dashboard</h1>
-              <p className="text-[12px] text-[#A1A1A1] mt-1">Real-time tracking of PayMongo checkout payments, NFC card fulfillment, and revenue</p>
+              <p className="text-[12px] text-[#A1A1A1] mt-1">Real-time tracking of GCash / Maya checkout payments, NFC card fulfillment, and revenue</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Link href="/dashboard" className="ac-pill">Dashboard</Link>
@@ -1270,7 +1190,7 @@ export default function AdminPage() {
               { label: 'Total Sales Revenue', value: money(orderStats.revenue), sub: realClients.length === 0 ? 'No real sales yet - VIP accounts excluded' : 'Verified paid orders (VIP accounts excluded)', icon: 'fa-wallet', tone: '#D4AF37' },
               { label: 'Completed Purchases', value: String(orderStats.completed), sub: 'Active paid and provisioned sites', icon: 'fa-circle-check', tone: '#00D632' },
               { label: 'Total Checkout Sessions', value: String(orderStats.sessions), sub: 'Active orders & buy now sessions', icon: 'fa-cart-shopping', tone: '#007DFE' },
-              { label: 'Awaiting PayMongo Checkout', value: String(orderStats.pendingPay), sub: 'Pending automated checkout confirmation', icon: 'fa-clock', tone: '#FFC21C' },
+              { label: 'Awaiting Payment Verification', value: String(orderStats.pendingPay), sub: 'Pending manual receipt review', icon: 'fa-clock', tone: '#FFC21C' },
             ].map((c) => (
               <div key={c.label} className="ac-stat">
                 <div className="flex items-start justify-between gap-3">

@@ -85,9 +85,6 @@ export default function DashboardClient({
 
   const [profile, setProfile] = useState<any>(() => hydrateProfileState(initialProfile))
 
-  const [adminSession, setAdminSession] = useState(false)
-  const [forceAdminPreview, setForceAdminPreview] = useState(initialShowDemoCode)
-
   const isAdminAccount =
     profile.is_admin === true || String(profile.role || '').toLowerCase() === 'admin'
 
@@ -127,12 +124,7 @@ export default function DashboardClient({
     const params = new URLSearchParams(window.location.search)
     if (params.get('admin') === 'true') {
       setShowDemoCode(true)
-      setForceAdminPreview(true)
     }
-
-    try {
-      if (sessionStorage.getItem('tapvinci_admin_ok') === '1') setAdminSession(true)
-    } catch {}
   }, [])
 
   useEffect(() => {
@@ -331,9 +323,6 @@ export default function DashboardClient({
       setSaving(false)
     }
   }
-
-  void adminSession
-  void forceAdminPreview
 
   const hasPhysicalCard = Boolean(linkedCardCode || String(profile.card_code || '').trim())
   const isDemoOrAdmin = isDemoProfile(profile) || isAdminAccount

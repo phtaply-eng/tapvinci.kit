@@ -13,7 +13,7 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'sw
 const MENU = [
   { label: 'Overview', icon: 'fa-gauge-high', href: '/admin/overview' },
   { label: 'NFC Cards & URLs', icon: 'fa-credit-card', href: '/admin/nfc' },
-  { label: 'Review Stands & QRs', icon: 'fa-star', href: '/admin/qr', soon: true },
+  { label: 'Review Stands & QRs', icon: 'fa-star', href: '/admin/review-stands' },
   { label: 'Business Profiles', icon: 'fa-briefcase', href: '/admin/profiles' },
   { label: 'Orders & Sales', icon: 'fa-bag-shopping', href: '/admin' },
   { label: 'Live Test Demos', icon: 'fa-flask', href: '/admin/demos' },
@@ -100,22 +100,12 @@ function AdminShellInner({ children }: { children: ReactNode }) {
 
   const nav = (
     <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-      {MENU.map((m) =>
-        m.href ? (
-          m.soon ? (
-            <div key={m.label} className="ac-link soon">
-              <i className={`fa-solid ${m.icon}`} />
-              <span>{m.label}</span>
-              <em>SOON</em>
-            </div>
-          ) : (
-            <Link key={m.label} href={m.href} className={`ac-link ${isActive(m.href) ? 'active' : ''}`}>
-              <i className={`fa-solid ${m.icon}`} />
-              <span>{m.label}</span>
-            </Link>
-          )
-        ) : null
-      )}
+      {MENU.map((m) => (
+        <Link key={m.label} href={m.href} className={`ac-link ${isActive(m.href) ? 'active' : ''}`}>
+          <i className={`fa-solid ${m.icon}`} />
+          <span>{m.label}</span>
+        </Link>
+      ))}
       <div className="h-px bg-[#1E1E1E] my-3" />
       <a href="/" target="_blank" className="ac-link">
         <i className="fa-solid fa-arrow-up-right-from-square" />

@@ -275,6 +275,14 @@ export default function BusinessProfilesSection({
     setPayActionBusy(null)
     if (!result.ok) return toast(result.error)
     onProfileUpdated(result.profile as AdminProfileRow)
+    if (profile.username) {
+      fetch('/api/send-approval-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: profile.username }),
+        keepalive: true,
+      }).catch(() => {})
+    }
     toast(
       plan.tier === 'card'
         ? `${profile.username} marked Paid & added to Print Queue!`
