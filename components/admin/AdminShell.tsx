@@ -6,12 +6,14 @@ import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { Space_Grotesk, Inter } from 'next/font/google'
 import { AdminProvider, useAdmin } from '@/components/admin/AdminContext'
+import { getUnreadInboxCountAction } from '@/app/admin/actions'
 
 const grotesk = Space_Grotesk({ subsets: ['latin'], variable: '--font-grotesk', display: 'swap' })
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' })
 
 const MENU = [
   { label: 'Overview', icon: 'fa-gauge-high', href: '/admin/overview' },
+  { label: 'Inbox', icon: 'fa-inbox', href: '/admin/inbox' },
   { label: 'NFC Cards & URLs', icon: 'fa-credit-card', href: '/admin/nfc' },
   { label: 'Review Stands & QRs', icon: 'fa-star', href: '/admin/review-stands' },
   { label: 'Business Profiles', icon: 'fa-briefcase', href: '/admin/profiles' },
@@ -75,11 +77,35 @@ function AdminShellInner({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '/admin'
   const { authed, logout } = useAdmin()
   const [open, setOpen] = useState(false)
+  const [unreadInbox, setUnreadInbox] = useState(0)
   const isLoginRoute = pathname === '/admin/login'
 
   useEffect(() => {
     setOpen(false)
   }, [pathname])
+
+  useEffect(() => {
+    if (isLoginRoute || !authed) {
+      setUnreadInbox(0)
+      return
+    }
+    let alive = true
+    const refreshCount = () => {
+      getUnreadInboxCountAction()
+        .then((res) => {
+          if (alive && res.ok) setUnreadInbox(res.count)
+        })
+        .catch(() => {})
+    }
+    refreshCount()
+    window.addEventListener('tv-inbox-updated', refreshCount)
+    window.addEventListener('focus', refreshCount)
+    return () => {
+      alive = false
+      window.removeEventListener('tv-inbox-updated', refreshCount)
+      window.removeEventListener('focus', refreshCount)
+    }
+  }, [isLoginRoute, authed, pathname])
 
   useEffect(() => {
     if (!isLoginRoute && !authed) {
@@ -103,7 +129,12 @@ function AdminShellInner({ children }: { children: ReactNode }) {
       {MENU.map((m) => (
         <Link key={m.label} href={m.href} className={`ac-link ${isActive(m.href) ? 'active' : ''}`}>
           <i className={`fa-solid ${m.icon}`} />
-          <span>{m.label}</span>
+          <span className="flex-1">{m.label}</span>
+          {m.href === '/admin/inbox' && unreadInbox > 0 && (
+            <span className="ml-auto inline-flex min-w-[20px] h-5 px-1.5 items-center justify-center rounded-full bg-[#D4AF37] text-black text-[10px] font-bold">
+              {unreadInbox > 99 ? '99+' : unreadInbox}
+            </span>
+          )}
         </Link>
       ))}
       <div className="h-px bg-[#1E1E1E] my-3" />

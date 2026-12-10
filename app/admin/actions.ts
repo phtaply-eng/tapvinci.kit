@@ -1393,3 +1393,125 @@ export async function saveAdminPaymentSettingsAction(
     return { ok: false, error: message }
   }
 }
+
+export type InboxMessageRecord = {
+  id: string
+  platform: 'facebook' | 'instagram'
+  sender_psid: string
+  sender_name: string | null
+  message_text: string
+  direction: 'in' | 'out'
+  created_at: string
+  tapvinci_username: string | null
+  is_read: boolean
+}
+
+export async function getUnreadInboxCountAction(): Promise<{ ok: true; count: number }> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: true, count: 0 }
+
+  try {
+    const { count, error } = await auth.admin
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('direction', 'in')
+      .eq('is_read', false)
+
+    if (error) return { ok: true, count: 0 }
+    return { ok: true, count: typeof count === 'number' ? count : 0 }
+  } catch {
+    return { ok: true, count: 0 }
+  }
+}
+
+export async function listInboxMessagesAction(): Promise<
+  | { ok: true; messages: InboxMessageRecord[]; tableMissing?: boolean }
+  | { ok: false; error: string }
+> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const { data, error } = await auth.admin
+      .from('messages')
+      .select('id, platform, sender_psid, sender_name, message_text, direction, created_at, tapvinci_username, is_read')
+      .order('created_at', { ascending: true })
+      .limit(1500)
+
+    if (error) {
+      if (/relation .*messages.* does not exist|schema cache/i.test(error.message || '')) {
+        return { ok: true, messages: [], tableMissing: true }
+      }
+      return { ok: false, error: error.message }
+    }
+
+    return { ok: true, messages: (data || []) as InboxMessageRecord[] }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not load inbox.'
+    return { ok: false, error: message }
+  }
+}
+
+export async function markThreadReadAction(senderPsid: string): Promise<ActionResult> {
+  const psid = typeof senderPsid === 'string' ? senderPsid.trim() : ''
+  if (!psid) return { ok: false, error: 'Missing sender PSID.' }
+
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const { error } = await auth.admin
+      .from('messages')
+      .update({ is_read: true })
+      .eq('sender_psid', psid)
+      .eq('direction', 'in')
+      .eq('is_read', false)
+
+    if (error) return { ok: false, error: error.message }
+    return { ok: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export async function linkInboxUsernameAction(
+  senderPsid: string,
+  rawUsername: string
+): Promise<{ ok: true; username: string | null } | { ok: false; error: string }> {
+  const psid = typeof senderPsid === 'string' ? senderPsid.trim() : ''
+  const clean = String(rawUsername || '').trim().toLowerCase().replace(/^@/, '')
+  if (!psid) return { ok: false, error: 'Missing sender PSID.' }
+
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    let resolvedUsername: string | null = null
+    if (clean) {
+      if (!/^[a-z0-9_-]{2,64}$/.test(clean)) {
+        return { ok: false, error: 'Enter a valid TapVinci username.' }
+      }
+      const { data: prof, error: profErr } = await auth.admin
+        .from('profiles')
+        .select('username')
+        .eq('username', clean)
+        .maybeSingle()
+
+      if (profErr) return { ok: false, error: profErr.message }
+      if (!prof) return { ok: false, error: `No TapVinci profile found for "@${clean}".` }
+      resolvedUsername = String(prof.username).trim().toLowerCase()
+    }
+
+    const { error: updErr } = await auth.admin
+      .from('messages')
+      .update({ tapvinci_username: resolvedUsername })
+      .eq('sender_psid', psid)
+
+    if (updErr) return { ok: false, error: updErr.message }
+    return { ok: true, username: resolvedUsername }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
