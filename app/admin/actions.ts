@@ -780,7 +780,7 @@ export async function approveOrderAction(profileId: string): Promise<ApproveOrde
     const admin = auth.admin
     const { data: current, error: readErr } = await admin
       .from('profiles')
-      .select('id, owner_id, paid_at, plan_tier, package, fulfillment, card_code')
+      .select('id, owner_id, paid_at, plan_tier, package, fulfillment')
       .eq('id', id)
       .maybeSingle()
 
@@ -819,11 +819,8 @@ export async function approveOrderAction(profileId: string): Promise<ApproveOrde
     if (updErr) return { ok: false, error: `Could not approve order: ${updErr.message}` }
     if (!updated) return { ok: false, error: 'Profile not found.' }
 
-    let cardCode: string | null =
-      typeof current.card_code === 'string' && current.card_code.trim()
-        ? current.card_code.trim()
-        : null
-    if (!cardCode) {
+    let cardCode: string | null = null
+    try {
       const { data: cardRow } = await admin
         .from('cards')
         .select('card_code')
@@ -841,6 +838,8 @@ export async function approveOrderAction(profileId: string): Promise<ApproveOrde
           .maybeSingle()
         if (ownerCard?.card_code) cardCode = String(ownerCard.card_code).trim()
       }
+    } catch {
+      cardCode = null
     }
 
     const signed = await signProfileReceipts(admin, updated as Record<string, unknown>)

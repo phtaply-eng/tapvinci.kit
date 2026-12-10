@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     const admin = createSupabaseAdmin()
     const { data: profile, error: dbError } = await admin
       .from('profiles')
-      .select('id, owner_id, email, name, card_code')
+      .select('id, owner_id, email, name')
       .eq('username', username)
       .single()
 
@@ -58,12 +58,8 @@ export async function POST(req: Request) {
     const apiKey = process.env.RESEND_API_KEY
     if (!apiKey) return NextResponse.json({ error: 'RESEND_API_KEY missing' }, { status: 500 })
 
-    let linkedCardCode: string | null =
-      typeof profile.card_code === 'string' && profile.card_code.trim()
-        ? profile.card_code.trim()
-        : null
-
-    if (!linkedCardCode) {
+    let linkedCardCode: string | null = null
+    try {
       const { data: cardByProfile } = await admin
         .from('cards')
         .select('card_code')
@@ -81,16 +77,18 @@ export async function POST(req: Request) {
           .maybeSingle()
         if (cardByOwner?.card_code) linkedCardCode = String(cardByOwner.card_code).trim()
       }
-    }
 
-    const requestedCardCode = String(body?.cardCode || '').trim()
-    if (!linkedCardCode && /^[A-Z0-9_-]{4,32}$/i.test(requestedCardCode)) {
-      const { data: validCard } = await admin
-        .from('cards')
-        .select('card_code')
-        .eq('card_code', requestedCardCode)
-        .maybeSingle()
-      if (validCard?.card_code) linkedCardCode = String(validCard.card_code).trim()
+      const requestedCardCode = String(body?.cardCode || '').trim()
+      if (!linkedCardCode && /^[A-Z0-9_-]{4,32}$/i.test(requestedCardCode)) {
+        const { data: validCard } = await admin
+          .from('cards')
+          .select('card_code')
+          .eq('card_code', requestedCardCode)
+          .maybeSingle()
+        if (validCard?.card_code) linkedCardCode = String(validCard.card_code).trim()
+      }
+    } catch {
+      linkedCardCode = null
     }
 
     const site = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
