@@ -4,6 +4,7 @@ import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import { supabase } from '../../lib/supabase'
 import { createClient } from '../../lib/supabase-server'
+import { createSupabaseAdmin } from '../../lib/supabase-admin'
 import TaplyTemplate from '../../components/TaplyTemplate'
 import { isProfileOwner } from '../../lib/profile-ownership'
 import { isDemoProfile } from '../../lib/admin-helpers'
@@ -16,19 +17,93 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 type ProfileRow = Profile & {
+  business?: string | null
+  maps_link?: string | null
+  gcash_qr_url?: string | null
+  gcash_qr?: string | null
+  maya_qr_url?: string | null
+  maya_qr?: string | null
   is_demo?: boolean | null
   payment_status?: string | null
   deactivated_at?: string | null
 }
 
+const PUBLIC_FALLBACK_COLUMNS =
+  'id, username, name, business, title, bio, about, hero_image, avatar_url, photoFocus, phone, address, mapsLink, accent_color, theme, galleryTitle, gallerySubtitle, gallery, socials, socials_visible, spotify_url, school, course, year_level, show_phone, show_email, show_address, show_school, show_year_level, show_course, show_bio, show_about, show_spotify, show_stats, show_views, taps, streak, views, gcash_qr_url, maya_qr_url, is_active, is_demo, payment_status, deactivated_at, created_at'
+
 async function getRawProfile(username: string): Promise<ProfileRow | null> {
+  const clean = username.toLowerCase()
+  try {
+    const admin = createSupabaseAdmin()
+    const { data } = await admin
+      .from('profiles')
+      .select('*')
+      .eq('username', clean)
+      .maybeSingle()
+    if (data) return data as ProfileRow
+  } catch {
+    // Fall back to column-whitelisted anon lookup if service role is unavailable.
+  }
+
   const { data } = await supabase
     .from('profiles')
-    .select('*')
-    .eq('username', username.toLowerCase())
+    .select(PUBLIC_FALLBACK_COLUMNS)
+    .eq('username', clean)
     .maybeSingle()
   if (!data) return null
   return data as ProfileRow
+}
+
+function sanitizePublicProfile(row: ProfileRow, isOwner: boolean): ProfileRow {
+  const allowEmail = isOwner || row.show_email !== false
+  return {
+    id: row.id,
+    owner_id: isOwner ? row.owner_id : undefined,
+    username: row.username,
+    name: row.name,
+    business: row.business,
+    title: row.title,
+    bio: row.bio,
+    about: row.about,
+    hero_image: row.hero_image,
+    avatar_url: row.avatar_url,
+    photoFocus: row.photoFocus,
+    phone: row.show_phone === false && !isOwner ? undefined : row.phone,
+    email: allowEmail ? row.email : undefined,
+    address: row.show_address === false && !isOwner ? undefined : row.address,
+    mapsLink: row.mapsLink ?? row.maps_link ?? undefined,
+    accent_color: row.accent_color,
+    theme: row.theme,
+    galleryTitle: row.galleryTitle,
+    gallerySubtitle: row.gallerySubtitle,
+    gallery: row.gallery,
+    socials: row.socials,
+    socials_visible: row.socials_visible,
+    spotify_url: row.spotify_url,
+    school: row.school,
+    course: row.course,
+    year_level: row.year_level,
+    show_phone: row.show_phone,
+    show_email: row.show_email,
+    show_address: row.show_address,
+    show_school: row.show_school,
+    show_year_level: row.show_year_level,
+    show_course: row.show_course,
+    show_bio: row.show_bio,
+    show_about: row.show_about,
+    show_spotify: row.show_spotify,
+    show_stats: row.show_stats,
+    show_views: row.show_views,
+    taps: row.taps,
+    streak: row.streak,
+    tap_count: row.tap_count,
+    streak_count: row.streak_count,
+    views: row.views,
+    gcash_qr_url: row.gcash_qr_url ?? row.gcash_qr ?? undefined,
+    maya_qr_url: row.maya_qr_url ?? row.maya_qr ?? undefined,
+    is_active: row.is_active,
+    created_at: row.created_at,
+  }
 }
 
 function getProfilePublicState(row: ProfileRow): 'public' | 'pending' | 'blocked' {
@@ -113,12 +188,14 @@ export default async function UserPage({ params }: { params: { username: string 
     isOwner = false
   }
 
+  const safeProfile = sanitizePublicProfile(profile, isOwner)
+
   return (
     <IntroWrapper>
       <ViewTracker username={params.username} />
       <TapTracker username={params.username} />
 
-      <TaplyTemplate profile={profile} isOwner={isOwner} />
+      <TaplyTemplate profile={safeProfile} isOwner={isOwner} />
     </IntroWrapper>
   )
 }

@@ -2,13 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import Link from 'next/link'
-import { supabase } from '@/lib/supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
 import AdminSearchFilterBar, {
   AdminEmptyFilterState,
   FoundersBadge,
 } from '@/components/admin/AdminSearchFilterBar'
-import { listAllCardsAction, updateOrderAction } from '../actions'
+import { listAdminDashboardDataAction, updateOrderAction } from '../actions'
 import {
   DEFAULT_ADMIN_FILTERS,
   FULFILLMENT_STAGES,
@@ -63,24 +62,17 @@ export default function AdminOverview() {
     setLoading(true)
     setError('')
 
-    let { data, error: err } = await supabase
-      .from('profiles')
-      .select('*')
-      .order('created_at', { ascending: false })
-    if (err) {
-      const retry = await supabase.from('profiles').select('*')
-      data = retry.data
-      err = retry.error
+    const res = await listAdminDashboardDataAction().catch(() => ({
+      ok: false as const,
+      error: 'Could not load admin data.',
+    }))
+    if (!res.ok) {
+      setError(res.error)
+    } else {
+      setProfiles((res.profiles as AdminProfileRow[]) || [])
+      setCards(res.cards)
+      setReviews((res.reviews as Review[]) || [])
     }
-    if (err) setError(err.message)
-    setProfiles((data as AdminProfileRow[]) || [])
-
-    const [cardsRes, reviewsRes] = await Promise.all([
-      listAllCardsAction().catch(() => ({ ok: false as const, error: 'Could not load cards.' })),
-      supabase.from('reviews').select('rating'),
-    ])
-    if (cardsRes.ok) setCards(cardsRes.cards)
-    if (!reviewsRes.error) setReviews((reviewsRes.data as Review[]) || [])
 
     setLoading(false)
   }, [])

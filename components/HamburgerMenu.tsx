@@ -220,7 +220,7 @@ export default function HamburgerMenu() {
                   Dashboard
                 </Link>
                 <Link
-                  href="/shua"
+                  href="/shuashushu"
                   className="menu-btn menu-btn-dark menu-anim"
                   onClick={close}
                   style={{ ['--i' as any]: 6, borderRadius: '24px' }}
@@ -248,7 +248,7 @@ export default function HamburgerMenu() {
                   Create a Profile
                 </Link>
                 <Link
-                  href="/shua"
+                  href="/shuashushu"
                   className="menu-btn menu-btn-dark menu-anim"
                   onClick={close}
                   style={{ ['--i' as any]: 6, borderRadius: '24px' }}

@@ -1,8 +1,10 @@
 'use server'
 
+import { createHash, timingSafeEqual } from 'crypto'
 import { createClient } from '@/lib/supabase-server'
 import { isDemoProfile } from '@/lib/admin-helpers'
 import { findLinkedPhysicalCard } from '@/lib/claim-card'
+import { sendAdminProfileNotification } from '@/lib/admin-notifications'
 
 export type SupabaseErrorInfo = {
   code?: string | null
@@ -363,8 +365,14 @@ export async function submitDashboardPaymentAction(input: {
 
   const fixedUsername = String(input.username || '').trim().toLowerCase()
   const cleanDemo = String(input.demoCode || '').trim()
+  const expectedDemo = String(process.env.DEMO_SECRET_CODE || '').trim()
   const isDemoAccount =
-    cleanDemo !== '' && cleanDemo === process.env.NEXT_PUBLIC_DEMO_SECRET_CODE
+    cleanDemo !== '' &&
+    expectedDemo !== '' &&
+    timingSafeEqual(
+      createHash('sha256').update(cleanDemo).digest(),
+      createHash('sha256').update(expectedDemo).digest()
+    )
 
   const paymentPatch: Record<string, any> = {
     username: fixedUsername,
@@ -482,6 +490,8 @@ export async function submitDashboardPaymentAction(input: {
         : { code: 'EMPTY_RESULT', message: friendlyMessage },
     }
   }
+
+  void sendAdminProfileNotification({ username: fixedUsername, type: 'updated' }).catch(() => {})
 
   return { ok: true, profile: saved as Record<string, any> }
 }
@@ -663,6 +673,8 @@ export async function submitCompleteProfileOrderAction(input: {
         : { code: 'EMPTY_RESULT', message: friendlyMessage },
     }
   }
+
+  void sendAdminProfileNotification({ username: fixedUsername, type: 'updated' }).catch(() => {})
 
   return { ok: true, profile: saved as Record<string, any> }
 }

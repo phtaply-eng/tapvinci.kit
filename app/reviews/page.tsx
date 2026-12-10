@@ -1,12 +1,31 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { Fraunces, DM_Sans } from 'next/font/google'
-import { supabase } from '../../lib/supabase'
 import SiteFooter from '../../components/SiteFooter'
 
 const fraunces = Fraunces({ subsets: ['latin'], style: ['normal', 'italic'], variable: '--font-fraunces', display: 'swap' })
 const dmSans = DM_Sans({ subsets: ['latin'], variable: '--font-dmsans', display: 'swap' })
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        el: HTMLElement,
+        opts: {
+          sitekey: string
+          theme?: 'dark' | 'light' | 'auto'
+          callback?: (token: string) => void
+          'expired-callback'?: () => void
+          'error-callback'?: () => void
+        }
+      ) => string
+      reset: (widgetId?: string) => void
+    }
+  }
+}
 
 type Review = {
   id: string
@@ -63,34 +82,75 @@ export default function ReviewsPage() {
   const [rating, setRating] = useState(0)
   const [hoverRating, setHoverRating] = useState(0)
   const [comment, setComment] = useState('')
+  const [honeypot, setHoneypot] = useState('')
+  const [turnstileToken, setTurnstileToken] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [showSuccess, setShowSuccess] = useState(false)
   const [error, setError] = useState('')
 
+  const turnstileRef = useRef<HTMLDivElement | null>(null)
+  const turnstileWidgetId = useRef<string | undefined>(undefined)
+
   const fetchReviews = async () => {
     setLoading(true)
-    const { data, error } = await supabase
-      .from('reviews')
-      .select('*')
-      .eq('approved', true)
-      .order('created_at', { ascending: false })
-    
-    if (!error && data) {
-      setReviews(data as Review[])
-      const total = data.length
-      setTotalReviews(total)
-      if (total > 0) {
-        const avg = data.reduce((sum, r: any) => sum + r.rating, 0) / total
-        setAvgRating(Math.round(avg * 10) / 10)
-      } else {
-        setAvgRating(0)
+    try {
+      const res = await fetch('/api/reviews', { cache: 'no-store' })
+      if (res.ok) {
+        const json = (await res.json()) as { reviews?: Review[] }
+        const data = json.reviews || []
+        setReviews(data)
+        const total = data.length
+        setTotalReviews(total)
+        if (total > 0) {
+          const avg = data.reduce((sum, r) => sum + r.rating, 0) / total
+          setAvgRating(Math.round(avg * 10) / 10)
+        } else {
+          setAvgRating(0)
+        }
       }
+    } catch {
+      // Keep existing UI state on transient fetch error
     }
     setLoading(false)
   }
 
   useEffect(() => {
-    fetchReviews()
+    void fetchReviews()
+  }, [])
+
+  // Optional Cloudflare Turnstile widget when NEXT_PUBLIC_TURNSTILE_SITE_KEY is configured.
+  useEffect(() => {
+    if (!TURNSTILE_SITE_KEY || !turnstileRef.current) return
+
+    const renderWidget = () => {
+      if (!window.turnstile || !turnstileRef.current || turnstileWidgetId.current) return
+      turnstileWidgetId.current = window.turnstile.render(turnstileRef.current, {
+        sitekey: TURNSTILE_SITE_KEY,
+        theme: 'dark',
+        callback: (token: string) => setTurnstileToken(token),
+        'expired-callback': () => setTurnstileToken(''),
+        'error-callback': () => setTurnstileToken(''),
+      })
+    }
+
+    if (window.turnstile) {
+      renderWidget()
+      return
+    }
+
+    const existing = document.querySelector('script[data-tv-turnstile="1"]')
+    if (existing) {
+      existing.addEventListener('load', renderWidget)
+      return () => existing.removeEventListener('load', renderWidget)
+    }
+
+    const script = document.createElement('script')
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    script.async = true
+    script.defer = true
+    script.dataset.tvTurnstile = '1'
+    script.onload = renderWidget
+    document.head.appendChild(script)
   }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -113,27 +173,48 @@ export default function ReviewsPage() {
       setError('Review must be under 500 characters')
       return
     }
-
-    setSubmitting(true)
-    const { error } = await supabase.from('reviews').insert({
-      name: name.trim(),
-      rating,
-      comment: comment.trim(),
-      approved: true,
-    })
-
-    setSubmitting(false)
-    if (error) {
-      setError('Failed to submit review. Please try again.')
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError('Please complete the verification check')
       return
     }
 
-    setShowSuccess(true)
-    setName('')
-    setRating(0)
-    setComment('')
-    fetchReviews()
-    setTimeout(() => setShowSuccess(false), 3000)
+    setSubmitting(true)
+    try {
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          rating,
+          comment: comment.trim(),
+          website: honeypot,
+          turnstileToken,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(data?.error || 'Failed to submit review. Please try again.')
+        if (TURNSTILE_SITE_KEY && window.turnstile && turnstileWidgetId.current) {
+          window.turnstile.reset(turnstileWidgetId.current)
+          setTurnstileToken('')
+        }
+        return
+      }
+
+      setShowSuccess(true)
+      setName('')
+      setRating(0)
+      setComment('')
+      setTurnstileToken('')
+      if (TURNSTILE_SITE_KEY && window.turnstile && turnstileWidgetId.current) {
+        window.turnstile.reset(turnstileWidgetId.current)
+      }
+      setTimeout(() => setShowSuccess(false), 5000)
+    } catch {
+      setError('Could not reach the server. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const formatDate = (dateStr: string) => {
@@ -185,6 +266,20 @@ export default function ReviewsPage() {
             <p className="tv-reviews-form-sub">Share your experience with TapVinci</p>
 
             <form onSubmit={handleSubmit} className="tv-reviews-form">
+              {/* Honeypot field for bot filtering */}
+              <div style={{ position: 'absolute', left: '-9999px', opacity: 0, pointerEvents: 'none' }} aria-hidden="true">
+                <label htmlFor="review-website">Website</label>
+                <input
+                  id="review-website"
+                  name="website"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                />
+              </div>
+
               <div className="tv-reviews-field">
                 <label>YOUR NAME *</label>
                 <input
@@ -232,21 +327,25 @@ export default function ReviewsPage() {
                 />
               </div>
 
+              {TURNSTILE_SITE_KEY && (
+                <div ref={turnstileRef} className="flex justify-center" />
+              )}
+
               {error && <p className="tv-reviews-error">{error}</p>}
 
               <button type="submit" disabled={submitting} className="tv-reviews-submit">
                 {submitting ? 'Submitting...' : 'Submit Review'}
               </button>
 
-              <p className="tv-reviews-privacy">We don't share your information. Ever.</p>
+              <p className="tv-reviews-privacy">We don&apos;t share your information. Ever.</p>
             </form>
           </div>
 
           {showSuccess && (
             <div className="tv-reviews-success">
               <div className="tv-reviews-success-icon">✓</div>
-              <h3>Thank you! Your review is live.</h3>
-              <p>Your feedback helps us craft better NFC experiences.</p>
+              <h3>Thank you! Review submitted for approval.</h3>
+              <p>It will appear publicly once reviewed by the TapVinci team.</p>
             </div>
           )}
         </section>

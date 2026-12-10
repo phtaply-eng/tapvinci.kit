@@ -3,10 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { supabase } from '@/lib/supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
-import { updateOrderAction } from '@/app/admin/actions'
+import { updateOrderAction, uploadAdminImageAction } from '@/app/admin/actions'
 import {
   DEFAULT_ADMIN_FILTERS,
   SITE_URL,
@@ -308,17 +307,15 @@ export default function BusinessProfilesSection({
     setUploadingQr(kind)
     try {
       const compressed = await compressQrImage(file)
-      const safeUser = profile.username.toLowerCase().replace(/[^a-z0-9_-]/g, '')
-      const stamp = Date.now()
-      const path = `${safeUser}/payment/${kind}-qr.webp`
-      const { error: uploadError } = await supabase.storage
-        .from(PROFILE_BUCKET)
-        .upload(path, compressed, { cacheControl: '3600', upsert: true, contentType: 'image/webp' })
-      if (uploadError) throw uploadError
+      const fd = new FormData()
+      fd.append('file', compressed, `${kind}-qr.webp`)
+      fd.append('username', profile.username)
+      fd.append('kind', kind)
+      const uploadResult = await uploadAdminImageAction(fd)
+      if (!uploadResult.ok) throw new Error(uploadResult.error)
 
-      const publicUrl = `${supabase.storage.from(PROFILE_BUCKET).getPublicUrl(path).data.publicUrl}?v=${stamp}`
       const field = kind === 'gcash' ? 'gcash_qr_url' : 'maya_qr_url'
-      const result = await updateOrderAction(profileId, { [field]: publicUrl })
+      const result = await updateOrderAction(profileId, { [field]: uploadResult.url })
       if (!result.ok) throw new Error(result.error)
 
       onProfileUpdated(result.profile as AdminProfileRow)

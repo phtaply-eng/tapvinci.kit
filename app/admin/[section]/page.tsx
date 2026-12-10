@@ -4,16 +4,17 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type React
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { QRCodeSVG } from 'qrcode.react'
-import { supabase } from '../../../lib/supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
 import BusinessProfilesSection from '@/components/admin/BusinessProfilesSection'
 import {
+  deleteReviewAction,
   generateCardAction,
-  listAllCardsAction,
+  listAdminDashboardDataAction,
   listUnclaimedCardsAction,
   saveAdminPaymentSettingsAction,
   toggleNfcProgrammedAction,
+  toggleReviewApprovalAction,
   unclaimAndDeleteTestProfileAction,
   unclaimCardAction,
   updateOrderAction,
@@ -1499,16 +1500,16 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
   )
   const del = async (id: string) => {
     if (!confirm('Delete this review? This cannot be undone.')) return
-    const { error } = await supabase.from('reviews').delete().eq('id', id)
-    if (error) return toast('Delete failed: ' + error.message)
+    const result = await deleteReviewAction(id)
+    if (!result.ok) return toast('Delete failed: ' + result.error)
     toast('Review deleted')
     reload()
   }
   const hide = async (r: Review) => {
-    const { data, error } = await supabase.from('reviews').update({ approved: r.approved === false }).eq('id', r.id).select()
-    if (error) return toast('Failed: ' + error.message)
-    if (!data || data.length === 0) return toast('Nothing was updated - check the Supabase update policy')
-    toast(r.approved === false ? 'Review is public again' : 'Review hidden from the public page')
+    const nextApproved = r.approved === false
+    const result = await toggleReviewApprovalAction(r.id, nextApproved)
+    if (!result.ok) return toast('Failed: ' + result.error)
+    toast(nextApproved ? 'Review approved and public' : 'Review hidden from the public page')
     reload()
   }
   return (
@@ -1571,7 +1572,7 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
                       {r.name}
                       {r.approved === false && (
                         <span className="ml-2 text-[9px] font-semibold bg-[#f59e0b]/20 text-[#f59e0b] px-1.5 py-0.5 rounded align-middle">
-                          HIDDEN
+                          PENDING / HIDDEN
                         </span>
                       )}
                     </td>
@@ -1588,7 +1589,7 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
                     <td>
                       <div className="flex gap-1.5">
                         <button onClick={() => hide(r)} className="ac-mini">
-                          {r.approved === false ? 'Show' : 'Hide'}
+                          {r.approved === false ? 'Approve / Show' : 'Hide'}
                         </button>
                         <button onClick={() => del(r.id)} className="ac-mini ac-mini-red">
                           Delete
@@ -2203,21 +2204,17 @@ export default function AdminSection({ params }: { params: { section: string } }
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
-    let { data, error: err } = await supabase.from('profiles').select('*').order('created_at', { ascending: false })
-    if (err) {
-      const retry = await supabase.from('profiles').select('*')
-      data = retry.data
-      err = retry.error
+    const res = await listAdminDashboardDataAction().catch(() => ({
+      ok: false as const,
+      error: 'Could not load admin data.',
+    }))
+    if (!res.ok) {
+      setError(res.error)
+    } else {
+      setProfiles((res.profiles as AdminProfileRow[]) || [])
+      setCards(res.cards)
+      setReviews((res.reviews as Review[]) || [])
     }
-    if (err) setError(err.message)
-    setProfiles((data as AdminProfileRow[]) || [])
-
-    const [cardsRes, rv] = await Promise.all([
-      listAllCardsAction().catch(() => ({ ok: false as const, error: 'Could not load cards.' })),
-      supabase.from('reviews').select('*').order('created_at', { ascending: false }),
-    ])
-    if (cardsRes.ok) setCards(cardsRes.cards)
-    if (!rv.error) setReviews((rv.data as Review[]) || [])
     setLoading(false)
   }, [])
 

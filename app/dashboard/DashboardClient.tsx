@@ -280,7 +280,14 @@ export default function DashboardClient({
           throw new Error(uploadError.message || 'Receipt upload failed. Please try again.')
         }
 
-        receiptUrl = supabase.storage.from(RECEIPT_BUCKET).getPublicUrl(path).data.publicUrl
+        const { data: signedData, error: signedError } = await supabase.storage
+          .from(RECEIPT_BUCKET)
+          .createSignedUrl(path, 3600)
+        if (signedError || !signedData?.signedUrl) {
+          console.error('[Dashboard payment] Receipt signed URL error:', signedError)
+          throw new Error('Could not create secure receipt link.')
+        }
+        receiptUrl = signedData.signedUrl
       }
 
       const result = await submitDashboardPaymentAction({
@@ -317,18 +324,6 @@ export default function DashboardClient({
 
       setIsPaymentModalOpen(false)
       showToast('Payment submitted! Waiting for verification.')
-
-      try {
-        fetch('/api/send-notification', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: fixedUsername,
-            type: 'updated',
-          }),
-          keepalive: true,
-        }).catch(() => {})
-      } catch {}
     } catch (error) {
       console.error('[Checkout] Payment submission failed:', error)
       throw error instanceof Error ? error : new Error('Payment submission failed.')

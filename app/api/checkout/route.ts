@@ -132,7 +132,8 @@ export async function POST(req: Request) {
       return fail('Receipt upload failed. Please try again.', 500)
     }
 
-    const receipt_url = db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl
+    const { data: signedData } = await db.storage.from(BUCKET).createSignedUrl(path, 3600)
+    const receipt_url = signedData?.signedUrl || path
     await db.from('orders').update({ receipt_url }).eq('id', order.id)
 
     return NextResponse.json({

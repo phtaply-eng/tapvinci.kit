@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { RotateCcw } from 'lucide-react'
-import { supabase } from '../../lib/supabase'
 import { SOCIALS_CONFIG } from '@/lib/profile-config'
 import { Field, VisibilityToggle, inputCls } from '@/components/dashboard/FormControls'
 import { useAdmin } from '@/components/admin/AdminContext'
@@ -31,11 +30,15 @@ import {
 } from '@/lib/admin-helpers'
 import {
   createDemoAccountAction,
+  deleteReviewAction,
   deleteUserAction,
-  listAllCardsAction,
+  getSignedReceiptUrlAction,
+  listAdminDashboardDataAction,
   resetViewsAsAdmin,
+  toggleReviewApprovalAction,
   toggleVipAction,
   updateOrderAction,
+  uploadAdminImageAction,
 } from './actions'
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
@@ -85,8 +88,6 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'email', label: 'Email' },
   { key: 'theme', label: 'Theme' },
 ]
-
-const PROFILE_BUCKET = 'profile-images'
 
 const THEME_OPTIONS = [
   { id: 'gold', name: 'Black Gold', hex: '#D4AF37', desc: 'Default luxury' },
@@ -199,23 +200,6 @@ function socialUrl(v: unknown): string {
 function withSocial(socials: Record<string, unknown>, key: string, url: string): unknown {
   const cur = socials[key]
   return cur && typeof cur === 'object' ? { ...(cur as object), url } : url
-}
-
-function parseStorageUrl(u: unknown): { bucket: string; path: string } | null {
-  if (typeof u !== 'string') return null
-  const m = /\/storage\/v1\/object\/public\/([^/]+)\/([^?]+)/.exec(u)
-  if (!m) return null
-  try { return { bucket: m[1], path: decodeURIComponent(m[2]) } } catch { return null }
-}
-
-async function listAllFiles(bucket: string, prefix: string, depth = 0): Promise<string[]> {
-  const { data } = await supabase.storage.from(bucket).list(prefix, { limit: 1000 })
-  const out: string[] = []
-  for (const item of data || []) {
-    if (item.id === null && depth < 4) out.push(...(await listAllFiles(bucket, `${prefix}/${item.name}`, depth + 1)))
-    else if (item.id !== null) out.push(`${prefix}/${item.name}`)
-  }
-  return out
 }
 
 function displayName(p: Row) {
@@ -421,23 +405,27 @@ export default function AdminPage() {
   const fetchProfiles = useCallback(async () => {
     setLoading(true)
     setLoadError('')
-    let { data, error } = await supabase.from('profiles').select('*').order('created_at', { ascending: false })
-    if (error) {
-      const retry = await supabase.from('profiles').select('*')
-      data = retry.data
-      error = retry.error
+    const res = await listAdminDashboardDataAction().catch(() => ({
+      ok: false as const,
+      error: 'Could not load admin data',
+    }))
+    if (!res.ok) {
+      setLoadError(res.error)
+    } else {
+      setProfiles((res.profiles as Row[]) || [])
+      setCards(res.cards)
+      setReviews((res.reviews as ReviewRow[]) || [])
     }
-    if (error) setLoadError(error.message)
-    setProfiles((data as Row[]) || [])
-    const cardsRes = await listAllCardsAction().catch(() => ({ ok: false as const, error: 'Could not load cards' }))
-    if (cardsRes.ok) setCards(cardsRes.cards)
     setLoading(false)
   }, [])
 
   const fetchReviews = async () => {
     setReviewsLoading(true)
-    const { data, error } = await supabase.from('reviews').select('*').order('created_at', { ascending: false })
-    if (!error) setReviews((data as ReviewRow[]) || [])
+    const res = await listAdminDashboardDataAction().catch(() => ({
+      ok: false as const,
+      error: 'Could not load reviews',
+    }))
+    if (res.ok) setReviews((res.reviews as ReviewRow[]) || [])
     setReviewsLoading(false)
   }
 
@@ -533,9 +521,17 @@ export default function AdminPage() {
 
   const handleDeleteReview = async (id: string) => {
     if (!confirm('Delete this review? This cannot be undone.')) return
-    const { error } = await supabase.from('reviews').delete().eq('id', id)
-    if (error) return showToast('Delete failed: ' + error.message)
+    const result = await deleteReviewAction(id)
+    if (!result.ok) return showToast('Delete failed: ' + result.error)
     showToast('Review deleted')
+    fetchReviews()
+  }
+
+  const handleToggleReviewApproval = async (r: ReviewRow) => {
+    const nextApproved = r.approved === false
+    const result = await toggleReviewApprovalAction(r.id, nextApproved)
+    if (!result.ok) return showToast('Failed: ' + result.error)
+    showToast(nextApproved ? 'Review approved and public' : 'Review hidden from public page')
     fetchReviews()
   }
 
@@ -719,21 +715,13 @@ export default function AdminPage() {
     try {
       const { maxWidth, quality } = UPLOAD_OPTS[kind]
       const compressed = await compressImage(file, maxWidth, quality)
-      const safeName = file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 40) || 'photo'
-      const stamp = Date.now()
-      const isQR = kind === 'gcash' || kind === 'maya'
-      const path =
-        kind === 'hero' ? `${username}/avatar/${stamp}-avatar.webp`
-        : kind === 'gallery' ? `${username}/gallery/${stamp}-${safeName}.webp`
-        : `${username}/payment/${kind}-qr.webp`
-      const { error } = await supabase.storage.from(PROFILE_BUCKET).upload(path, compressed, {
-        cacheControl: '3600',
-        upsert: isQR,
-        contentType: 'image/webp',
-      })
-      if (error) throw error
-      const url = supabase.storage.from(PROFILE_BUCKET).getPublicUrl(path).data.publicUrl
-      return isQR ? `${url}?v=${stamp}` : url
+      const fd = new FormData()
+      fd.append('file', compressed, `${kind}.webp`)
+      fd.append('username', username)
+      fd.append('kind', kind)
+      const result = await uploadAdminImageAction(fd)
+      if (!result.ok) throw new Error(result.error)
+      return result.url
     } catch (err) {
       showToast('Upload failed: ' + ((err as Error)?.message || 'unknown error'))
       return null
@@ -887,17 +875,8 @@ export default function AdminPage() {
     }
     setBusyAction(true)
     const username = profile.username
-    const targets: Record<string, Set<string>> = {}
-    const add = (bucket: string, path: string) => { (targets[bucket] ||= new Set()).add(path) }
-    const urls: unknown[] = [profile.hero_image, profile.heroImage, profile.avatar_url, profile.avatar, profile.gcash_qr_url, profile.maya_qr_url, profile.receipt_url]
-    if (Array.isArray(profile.gallery)) profile.gallery.forEach((g: unknown) => urls.push(typeof g === 'string' ? g : (g as { src?: string })?.src))
-    for (const u of urls) {
-      const p = parseStorageUrl(u)
-      if (p && (p.bucket !== PROFILE_BUCKET || p.path.startsWith(`${username}/`))) add(p.bucket, p.path)
-    }
-    try { (await listAllFiles(PROFILE_BUCKET, username)).forEach((p) => add(PROFILE_BUCKET, p)) } catch {}
 
-    // Server action handles cards -> profile -> auth user, in that order.
+    // Server action handles cards -> profile -> auth user -> storage files.
     let result: Awaited<ReturnType<typeof deleteUserAction>>
     try {
       result = await deleteUserAction(userId)
@@ -909,11 +888,7 @@ export default function AdminPage() {
       return showToast('Delete failed: ' + result.error)
     }
 
-    let removed = 0
-    for (const [bucket, paths] of Object.entries(targets)) {
-      const { data: rm } = await supabase.storage.from(bucket).remove(Array.from(paths))
-      removed += rm?.length || 0
-    }
+    const removed = result.removedFiles || 0
     setBusyAction(false)
     setDeleteConfirm(null)
     showToast(`Deleted ${username}${removed ? ` and ${removed} file${removed > 1 ? 's' : ''}` : ''}`)
@@ -1532,7 +1507,16 @@ export default function AdminPage() {
                               <button onClick={() => handleGenerateQR(p)} title="Generate QR" aria-label="Generate QR" className="ac-icon ac-icon-gold"><i className="fa-solid fa-qrcode" /></button>
                               
                               {p.receipt_url && (
-                                <button onClick={() => setReceiptModal({ isOpen: true, url: p.receipt_url!, username: p.username })} title="View Payment Receipt" aria-label="View Payment Receipt" className="ac-icon" style={{ color: '#fbbf24', borderColor: 'rgba(251, 191, 36, 0.3)' }}>
+                                <button
+                                  onClick={async () => {
+                                    const res = await getSignedReceiptUrlAction(p.receipt_url!).catch(() => null)
+                                    setReceiptModal({ isOpen: true, url: res && res.ok ? res.url : p.receipt_url!, username: p.username })
+                                  }}
+                                  title="View Payment Receipt"
+                                  aria-label="View Payment Receipt"
+                                  className="ac-icon"
+                                  style={{ color: '#fbbf24', borderColor: 'rgba(251, 191, 36, 0.3)' }}
+                                >
                                   <i className="fa-solid fa-receipt" />
                                 </button>
                               )}
@@ -1740,7 +1724,14 @@ export default function AdminPage() {
                   ) : (
                     filteredReviews.map((r) => (
                       <tr key={r.id}>
-                        <td className="font-bold text-white">{r.name}</td>
+                        <td className="font-bold text-white">
+                          {r.name}
+                          {r.approved === false && (
+                            <span className="ml-2 text-[9px] font-semibold bg-[#f59e0b]/20 text-[#f59e0b] px-1.5 py-0.5 rounded align-middle">
+                              PENDING
+                            </span>
+                          )}
+                        </td>
                         <td>
                           <span className="text-[#D4AF37]">
                             {'★'.repeat(r.rating)}<span className="text-[#2A2A2A]">{'★'.repeat(5 - r.rating)}</span>
@@ -1750,7 +1741,12 @@ export default function AdminPage() {
                         <td className="text-gray-300 max-w-xs truncate" title={r.comment}>{r.comment}</td>
                         <td className="text-gray-500 whitespace-nowrap">{formatDate(r.created_at)}</td>
                         <td>
-                          <button onClick={() => handleDeleteReview(r.id)} className="text-[11px] bg-[#1A1A1D]/80 backdrop-blur-xl border border-[#ef4444]/50 text-[#f87171] hover:bg-[#ef4444]/20 font-semibold px-2.5 py-1.5 rounded-lg transition">Delete</button>
+                          <div className="flex gap-1.5">
+                            <button onClick={() => handleToggleReviewApproval(r)} className="text-[11px] bg-[#1A1A1D]/80 backdrop-blur-xl border border-[#D4AF37]/40 text-[#D4AF37] hover:bg-[#D4AF37]/15 font-semibold px-2.5 py-1.5 rounded-lg transition">
+                              {r.approved === false ? 'Approve' : 'Hide'}
+                            </button>
+                            <button onClick={() => handleDeleteReview(r.id)} className="text-[11px] bg-[#1A1A1D]/80 backdrop-blur-xl border border-[#ef4444]/50 text-[#f87171] hover:bg-[#ef4444]/20 font-semibold px-2.5 py-1.5 rounded-lg transition">Delete</button>
+                          </div>
                         </td>
                       </tr>
                     ))

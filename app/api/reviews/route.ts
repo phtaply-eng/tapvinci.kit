@@ -1,0 +1,120 @@
+import { NextResponse } from 'next/server'
+import { createSupabaseAdmin } from '@/lib/supabase-admin'
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+
+export const dynamic = 'force-dynamic'
+
+const MAX_REVIEWS_PER_HOUR = 3
+
+async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
+  const secret = process.env.TURNSTILE_SECRET_KEY
+  if (!secret) return true // Optional until Turnstile keys are configured
+  if (!token) return false
+
+  try {
+    const body = new URLSearchParams()
+    body.set('secret', secret)
+    body.set('response', token)
+    if (ip && ip !== 'unknown') body.set('remoteip', ip)
+
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body,
+    })
+    if (!res.ok) return false
+    const out = (await res.json()) as { success?: boolean }
+    return out.success === true
+  } catch {
+    return false
+  }
+}
+
+export async function GET() {
+  try {
+    const admin = createSupabaseAdmin()
+    const { data, error } = await admin
+      .from('reviews')
+      .select('id, name, rating, comment, created_at, approved')
+      .eq('approved', true)
+      .order('created_at', { ascending: false })
+
+    if (error) {
+      return NextResponse.json({ error: 'Could not load reviews' }, { status: 500 })
+    }
+
+    return NextResponse.json(
+      { reviews: data || [] },
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
+  } catch (err) {
+    console.error('[GET /api/reviews] failed:', err)
+    return NextResponse.json({ error: 'Could not load reviews' }, { status: 500 })
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json().catch(() => ({}))
+
+    // Honeypot: bots filling hidden field get silent ok without inserting.
+    if (typeof body?.website === 'string' && body.website.trim() !== '') {
+      return NextResponse.json({ ok: true, pendingApproval: true })
+    }
+
+    const name = String(body?.name || '').trim()
+    const rating = Number(body?.rating)
+    const comment = String(body?.comment || '').trim()
+    const turnstileToken = String(body?.turnstileToken || '').trim()
+
+    if (name.length < 2 || name.length > 50) {
+      return NextResponse.json({ error: 'Please enter your name (2-50 characters).' }, { status: 400 })
+    }
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return NextResponse.json({ error: 'Please select a star rating (1-5).' }, { status: 400 })
+    }
+    if (comment.length < 10 || comment.length > 500) {
+      return NextResponse.json(
+        { error: 'Please write between 10 and 500 characters.' },
+        { status: 400 }
+      )
+    }
+
+    const ip = getClientIp(req)
+
+    if (process.env.TURNSTILE_SECRET_KEY) {
+      const passed = await verifyTurnstile(turnstileToken, ip)
+      if (!passed) {
+        return NextResponse.json(
+          { error: 'Verification check failed. Please try again.' },
+          { status: 400 }
+        )
+      }
+    }
+
+    const rate = await checkRateLimit(`reviews:${ip}`, MAX_REVIEWS_PER_HOUR, 3600)
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many review submissions. Please try again later.' },
+        { status: 429 }
+      )
+    }
+
+    const admin = createSupabaseAdmin()
+    const { error } = await admin.from('reviews').insert({
+      name,
+      rating,
+      comment,
+      approved: false,
+    })
+
+    if (error) {
+      console.error('[POST /api/reviews] insert failed:', error)
+      return NextResponse.json({ error: 'Failed to submit review. Please try again.' }, { status: 500 })
+    }
+
+    return NextResponse.json({ ok: true, pendingApproval: true }, { status: 201 })
+  } catch (err) {
+    console.error('[POST /api/reviews] unexpected error:', err)
+    return NextResponse.json({ error: 'Failed to submit review.' }, { status: 500 })
+  }
+}

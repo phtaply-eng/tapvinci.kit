@@ -1,8 +1,9 @@
 'use server'
 
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto'
+import { randomBytes, randomInt } from 'crypto'
 import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
+import { ADMIN_COOKIE_NAME, verifyAdminSessionToken } from '@/lib/admin-session'
 import { DEMO_USERNAMES } from '@/lib/admin-helpers'
 import {
   PAYMENT_QR_CONFIG,
@@ -10,8 +11,6 @@ import {
   type TapVinciPaymentMethod,
 } from '@/lib/payment-qr-config'
 
-const ADMIN_COOKIE = 'tapvinci_admin_session'
-const SESSION_MAX_AGE_MS = 60 * 60 * 8 * 1000 // Must match /api/admin/login (8 hours).
 const CARD_PREFIX = 'TAPV'
 // The cards_tier_check constraint only allows 'student' or 'professional'.
 // Pre-sale NFC cards are the standard professional TapVinci card.
@@ -140,38 +139,15 @@ function supabaseAdmin() {
 type AdminSupabase = ReturnType<typeof supabaseAdmin>
 
 /**
- * The admin console signs in with the password cookie from /api/admin/login.
- * If the same browser also has a Supabase session, that user must be flagged
- * as an admin in public.profiles before the action is allowed.
- */
-function hasValidAdminCookie(): boolean {
-  const secret = process.env.ADMIN_PASSWORD
-  if (!secret) return false
-
-  const raw = cookies().get(ADMIN_COOKIE)?.value
-  if (!raw) return false
-
-  const [issuedAt, nonce, signature] = raw.split('.')
-  if (!issuedAt || !nonce || !signature) return false
-
-  const age = Date.now() - Number(issuedAt)
-  if (!Number.isFinite(age) || age < 0 || age > SESSION_MAX_AGE_MS) return false
-
-  const expected = createHmac('sha256', secret).update(`${issuedAt}.${nonce}`).digest('hex')
-  const provided = Buffer.from(signature, 'hex')
-  const wanted = Buffer.from(expected, 'hex')
-  if (provided.length !== wanted.length) return false
-  return timingSafeEqual(provided, wanted)
-}
-
-/**
  * Authenticate and authorize an admin caller before any service-role access.
  *
  * Uses the dedicated signed `tapvinci_admin_session` httpOnly password cookie
  * from /api/admin/login (never the Google card-owner session).
  */
 async function requireAdmin(): Promise<{ error: string } | { admin: AdminSupabase }> {
-  if (!hasValidAdminCookie()) {
+  const rawCookie = cookies().get(ADMIN_COOKIE_NAME)?.value
+  const valid = await verifyAdminSessionToken(rawCookie)
+  if (!valid) {
     return { error: 'Not authorized. Sign in to /admin/login again.' }
   }
 
@@ -192,13 +168,262 @@ function makeCardCode(): string {
   return `${CARD_PREFIX}${suffix}`
 }
 
+function parseStorageBucketPath(
+  rawUrl: unknown
+): { bucket: string; path: string } | null {
+  if (typeof rawUrl !== 'string') return null
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return null
+
+  const storageProto = /^storage:\/\/([^/]+)\/(.+)$/.exec(trimmed)
+  if (storageProto) {
+    return { bucket: storageProto[1], path: storageProto[2] }
+  }
+
+  const m = /\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/([^?]+)/.exec(trimmed)
+  if (!m) return null
+  try {
+    return { bucket: m[1], path: decodeURIComponent(m[2]) }
+  } catch {
+    return null
+  }
+}
+
+async function listStorageFilesAdmin(
+  admin: AdminSupabase,
+  bucket: string,
+  prefix: string,
+  depth = 0
+): Promise<string[]> {
+  const { data } = await admin.storage.from(bucket).list(prefix, { limit: 1000 })
+  const out: string[] = []
+  for (const item of data || []) {
+    if (item.id === null && depth < 4) {
+      out.push(...(await listStorageFilesAdmin(admin, bucket, `${prefix}/${item.name}`, depth + 1)))
+    } else if (item.id !== null) {
+      out.push(`${prefix}/${item.name}`)
+    }
+  }
+  return out
+}
+
+const RECEIPT_SIGNED_TTL_SECONDS = 60 * 60 // 1 hour
+
+async function resolveAdminReceiptUrl(
+  admin: AdminSupabase,
+  rawUrl: unknown
+): Promise<string | null> {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null
+  const trimmed = rawUrl.trim()
+  const parsed = parseStorageBucketPath(trimmed)
+  if (parsed && parsed.bucket === 'payment-proofs') {
+    const { data, error } = await admin.storage
+      .from('payment-proofs')
+      .createSignedUrl(parsed.path, RECEIPT_SIGNED_TTL_SECONDS)
+    if (!error && data?.signedUrl) {
+      return data.signedUrl
+    }
+  }
+  return trimmed
+}
+
+export type AdminReviewRecord = {
+  id: string
+  name: string
+  rating: number
+  comment: string
+  created_at?: string | null
+  approved?: boolean | null
+}
+
+export type AdminDashboardDataResult =
+  | {
+      ok: true
+      profiles: Record<string, unknown>[]
+      cards: AdminCardRecord[]
+      reviews: AdminReviewRecord[]
+    }
+  | { ok: false; error: string }
+
+/**
+ * Load all profiles, cards, and reviews for the admin console using the
+ * service-role client after verifying `tapvinci_admin_session`.
+ * Generates fresh 1-hour signed URLs for private `payment-proofs` receipts.
+ */
+export async function listAdminDashboardDataAction(): Promise<AdminDashboardDataResult> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const admin = auth.admin
+
+    let { data: profilesData, error: profErr } = await admin
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: false })
+    if (profErr) {
+      const retry = await admin.from('profiles').select('*')
+      profilesData = retry.data
+      profErr = retry.error
+    }
+    if (profErr) {
+      return { ok: false, error: `Could not load profiles: ${profErr.message}` }
+    }
+
+    const [cardsRes, reviewsRes] = await Promise.all([
+      admin
+        .from('cards')
+        .select('id, card_code, status, claimed_by, profile_id, claimed_at, is_nfc_programmed, created_at')
+        .order('created_at', { ascending: false }),
+      admin
+        .from('reviews')
+        .select('*')
+        .order('created_at', { ascending: false }),
+    ])
+
+    const rawProfiles = (profilesData || []) as Record<string, unknown>[]
+    const profiles = await Promise.all(
+      rawProfiles.map(async (row) => {
+        const next: Record<string, unknown> = { ...row }
+        if (next.receipt_url) {
+          next.receipt_url = await resolveAdminReceiptUrl(admin, next.receipt_url)
+        }
+        if (next.payment_receipt_url) {
+          next.payment_receipt_url = await resolveAdminReceiptUrl(admin, next.payment_receipt_url)
+        }
+        return next
+      })
+    )
+
+    return {
+      ok: true,
+      profiles,
+      cards: (cardsRes.error ? [] : cardsRes.data || []) as AdminCardRecord[],
+      reviews: (reviewsRes.error ? [] : reviewsRes.data || []) as AdminReviewRecord[],
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export async function getSignedReceiptUrlAction(
+  rawUrl: string
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  const resolved = await resolveAdminReceiptUrl(auth.admin, rawUrl)
+  if (!resolved) return { ok: false, error: 'Missing receipt URL.' }
+  return { ok: true, url: resolved }
+}
+
+export async function toggleReviewApprovalAction(
+  reviewId: string,
+  approved: boolean
+): Promise<ActionResult> {
+  const id = typeof reviewId === 'string' ? reviewId.trim() : ''
+  if (!id) return { ok: false, error: 'Missing review id.' }
+
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const { data, error } = await auth.admin
+      .from('reviews')
+      .update({ approved })
+      .eq('id', id)
+      .select('id')
+
+    if (error) return { ok: false, error: error.message }
+    if (!data || data.length === 0) return { ok: false, error: 'Review not found.' }
+    return { ok: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export async function deleteReviewAction(reviewId: string): Promise<ActionResult> {
+  const id = typeof reviewId === 'string' ? reviewId.trim() : ''
+  if (!id) return { ok: false, error: 'Missing review id.' }
+
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const { error } = await auth.admin.from('reviews').delete().eq('id', id)
+    if (error) return { ok: false, error: error.message }
+    return { ok: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export async function uploadAdminImageAction(
+  formData: FormData
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const file = formData.get('file')
+    const username = String(formData.get('username') || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '')
+    const kind = String(formData.get('kind') || '').trim().toLowerCase()
+
+    if (!(file instanceof File) || file.size === 0) {
+      return { ok: false, error: 'Missing image file.' }
+    }
+    if (!username) {
+      return { ok: false, error: 'Missing username.' }
+    }
+    if (!['hero', 'gallery', 'gcash', 'maya'].includes(kind)) {
+      return { ok: false, error: 'Invalid upload kind.' }
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      return { ok: false, error: 'Image is too large (max 10 MB).' }
+    }
+
+    const safeName =
+      file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 40) || 'photo'
+    const stamp = Date.now()
+    const isQR = kind === 'gcash' || kind === 'maya'
+    const path =
+      kind === 'hero'
+        ? `${username}/avatar/${stamp}-avatar.webp`
+        : kind === 'gallery'
+          ? `${username}/gallery/${stamp}-${safeName}.webp`
+          : `${username}/payment/${kind}-qr.webp`
+
+    const buffer = Buffer.from(await file.arrayBuffer())
+    const contentType = file.type || 'image/webp'
+    const { error } = await auth.admin.storage.from(QR_BUCKET).upload(path, buffer, {
+      cacheControl: '3600',
+      upsert: isQR,
+      contentType,
+    })
+    if (error) return { ok: false, error: error.message }
+
+    const publicUrl = auth.admin.storage.from(QR_BUCKET).getPublicUrl(path).data.publicUrl
+    return { ok: true, url: isQR ? `${publicUrl}?v=${stamp}` : publicUrl }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Upload failed.'
+    return { ok: false, error: message }
+  }
+}
+
 /**
  * Permanently delete a user:
  *   1. release any cards they claimed,
- *   2. delete their public profile row,
- *   3. delete the Supabase Auth user.
+ *   2. remove their stored images/receipts via service-role storage,
+ *   3. delete their public profile row,
+ *   4. delete the Supabase Auth user.
  */
-export async function deleteUserAction(userId: string): Promise<ActionResult> {
+export async function deleteUserAction(userId: string): Promise<ActionResult & { removedFiles?: number }> {
   const id = typeof userId === 'string' ? userId.trim() : ''
   if (!id) return { ok: false, error: 'Missing user id.' }
 
@@ -207,6 +432,12 @@ export async function deleteUserAction(userId: string): Promise<ActionResult> {
 
   try {
     const admin = auth.admin
+
+    const { data: targetProfile } = await admin
+      .from('profiles')
+      .select('username, hero_image, avatar_url, gcash_qr_url, maya_qr_url, receipt_url, payment_receipt_url, gallery')
+      .eq('id', id)
+      .maybeSingle()
 
     // 1. Free the cards first, otherwise the profile -> auth foreign key blocks
     //    the account deletion.
@@ -219,19 +450,64 @@ export async function deleteUserAction(userId: string): Promise<ActionResult> {
       return { ok: false, error: `Could not release the user's cards: ${cardsError.message}` }
     }
 
-    // 2. Remove the public profile row.
+    // 2. Collect storage files before deleting profile row.
+    let removedFiles = 0
+    if (targetProfile) {
+      const username = String(targetProfile.username || '').trim().toLowerCase()
+      const targets: Record<string, Set<string>> = {}
+      const add = (bucket: string, path: string) => {
+        ;(targets[bucket] ||= new Set()).add(path)
+      }
+      const urls: unknown[] = [
+        targetProfile.hero_image,
+        targetProfile.avatar_url,
+        targetProfile.gcash_qr_url,
+        targetProfile.maya_qr_url,
+        targetProfile.receipt_url,
+        targetProfile.payment_receipt_url,
+      ]
+      if (Array.isArray(targetProfile.gallery)) {
+        targetProfile.gallery.forEach((g: unknown) =>
+          urls.push(typeof g === 'string' ? g : (g as { src?: string })?.src)
+        )
+      }
+      for (const u of urls) {
+        const parsed = parseStorageBucketPath(u)
+        if (parsed && (!username || parsed.path.startsWith(`${username}/`) || parsed.bucket === 'payment-proofs')) {
+          add(parsed.bucket, parsed.path)
+        }
+      }
+      if (username) {
+        try {
+          ;(await listStorageFilesAdmin(admin, 'profile-images', username)).forEach((p) =>
+            add('profile-images', p)
+          )
+          ;(await listStorageFilesAdmin(admin, 'payment-proofs', username)).forEach((p) =>
+            add('payment-proofs', p)
+          )
+        } catch {}
+      }
+
+      for (const [bucket, paths] of Object.entries(targets)) {
+        if (paths.size === 0) continue
+        const { data: rm } = await admin.storage.from(bucket).remove(Array.from(paths))
+        removedFiles += rm?.length || 0
+      }
+    }
+
+    // 3. Remove the public profile row.
     const { error: profileError } = await admin.from('profiles').delete().eq('id', id)
     if (profileError) {
       return { ok: false, error: `Could not delete the profile: ${profileError.message}` }
     }
 
-    // 3. Remove the auth account permanently.
+    // 4. Remove the auth account permanently.
     const { error: authError } = await admin.auth.admin.deleteUser(id)
     if (authError && !/not found|does not exist/i.test(authError.message)) {
       return { ok: false, error: `Could not delete the auth user: ${authError.message}` }
     }
 
-    return { ok: true }
+    return { ok: true, removedFiles }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     return { ok: false, error: message }

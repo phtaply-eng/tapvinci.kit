@@ -23,8 +23,8 @@ Premium NFC digital business cards — black #050505 for every theme, gold #D4AF
    npm run dev
    ```
    - Dashboard: http://localhost:3000/dashboard
-   - Profile: http://localhost:3000/shua
-   - Phone test: `npm run dev -- -H 0.0.0.0 -p 3000` then http://192.168.1.3:3000/shua
+   - Profile: http://localhost:3000/shuashushu
+   - Phone test: `npm run dev -- -H 0.0.0.0 -p 3000` then http://192.168.1.3:3000/shuashushu
 
 ## Features (Claude fixes included)
 
