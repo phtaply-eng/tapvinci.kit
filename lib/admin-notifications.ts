@@ -43,7 +43,7 @@ export async function sendAdminProfileNotification(params: {
   const admin = createSupabaseAdmin()
   const { data: row, error: dbErr } = await admin
     .from('profiles')
-    .select('username, name, business, email, phone, theme')
+    .select('username, name, email, phone, theme')
     .eq('username', username)
     .maybeSingle()
 
@@ -51,7 +51,7 @@ export async function sendAdminProfileNotification(params: {
     return { ok: false, status: 404, error: 'Profile not found' }
   }
 
-  const name = String(row.name ?? row.business ?? '').slice(0, 120)
+  const name = String(row.name ?? '').slice(0, 120)
   const site = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
   const live = `${site}/${encodeURIComponent(username)}`
 

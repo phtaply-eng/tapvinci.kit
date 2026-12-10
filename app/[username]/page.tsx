@@ -17,7 +17,6 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 type ProfileRow = Profile & {
-  business?: string | null
   maps_link?: string | null
   gcash_qr_url?: string | null
   gcash_qr?: string | null
@@ -28,30 +27,233 @@ type ProfileRow = Profile & {
   deactivated_at?: string | null
 }
 
-const PUBLIC_FALLBACK_COLUMNS =
-  'id, username, name, business, title, bio, about, hero_image, avatar_url, photoFocus, phone, address, mapsLink, accent_color, theme, galleryTitle, gallerySubtitle, gallery, socials, socials_visible, spotify_url, school, course, year_level, show_phone, show_email, show_address, show_school, show_year_level, show_course, show_bio, show_about, show_spotify, show_stats, show_views, taps, streak, views, gcash_qr_url, maya_qr_url, is_active, is_demo, payment_status, deactivated_at, created_at'
+// Public-only columns for anon fallback (excludes non-existent `business` and
+// all sensitive/restricted columns: email, owner_id, payment_reference,
+// delivery_address, delivery_phone, receipt URLs, is_admin, role).
+const PUBLIC_FULL_COLUMNS = [
+  'id',
+  'username',
+  'name',
+  'title',
+  'bio',
+  'about',
+  'hero_image',
+  'avatar_url',
+  'photoFocus',
+  'phone',
+  'address',
+  'mapsLink',
+  'accent_color',
+  'theme',
+  'galleryTitle',
+  'gallerySubtitle',
+  'gallery',
+  'socials',
+  'socials_visible',
+  'spotify_url',
+  'school',
+  'course',
+  'year_level',
+  'show_phone',
+  'show_email',
+  'show_address',
+  'show_school',
+  'show_year_level',
+  'show_course',
+  'show_bio',
+  'show_about',
+  'show_spotify',
+  'show_stats',
+  'show_views',
+  'taps',
+  'streak',
+  'views',
+  'gcash_qr_url',
+  'maya_qr_url',
+  'is_active',
+  'is_demo',
+  'payment_status',
+  'deactivated_at',
+  'created_at',
+] as const
+
+const PUBLIC_CORE_COLUMNS = [
+  'id',
+  'username',
+  'name',
+  'title',
+  'bio',
+  'about',
+  'hero_image',
+  'phone',
+  'address',
+  'accent_color',
+  'theme',
+  'gallery',
+  'socials',
+  'socials_visible',
+  'spotify_url',
+  'school',
+  'course',
+  'year_level',
+  'show_phone',
+  'show_email',
+  'show_address',
+  'show_school',
+  'show_year_level',
+  'show_course',
+  'show_bio',
+  'show_about',
+  'show_spotify',
+  'show_stats',
+  'taps',
+  'streak',
+  'views',
+  'gcash_qr_url',
+  'maya_qr_url',
+  'is_active',
+  'is_demo',
+  'payment_status',
+  'deactivated_at',
+] as const
+
+const PUBLIC_MINIMAL_COLUMNS = [
+  'id',
+  'username',
+  'name',
+  'title',
+  'bio',
+  'about',
+  'hero_image',
+  'phone',
+  'address',
+  'accent_color',
+  'theme',
+  'gallery',
+  'socials',
+  'socials_visible',
+  'taps',
+  'streak',
+  'views',
+  'is_active',
+  'is_demo',
+  'payment_status',
+  'deactivated_at',
+] as const
+
+function extractMissingColumn(message: string): string | null {
+  const m1 = /column\s+(?:profiles\.)?["']?([a-zA-Z0-9_]+)["']?\s+does not exist/i.exec(message)
+  if (m1?.[1]) return m1[1]
+  const m2 = /Could not find the ['"]([a-zA-Z0-9_]+)['"] column/i.exec(message)
+  if (m2?.[1]) return m2[1]
+  return null
+}
+
+async function queryAnonProfile(clean: string): Promise<ProfileRow | null> {
+  const tiers: readonly (readonly string[])[] = [
+    PUBLIC_FULL_COLUMNS,
+    PUBLIC_CORE_COLUMNS,
+    PUBLIC_MINIMAL_COLUMNS,
+  ]
+
+  for (const baseCols of tiers) {
+    let cols = [...baseCols]
+    for (let attempt = 0; attempt < 6 && cols.length > 0; attempt += 1) {
+      const selectExpr = cols.join(', ')
+      const exact = await supabase
+        .from('profiles')
+        .select(selectExpr)
+        .eq('username', clean)
+        .maybeSingle()
+
+      if (!exact.error) {
+        if (exact.data) return exact.data as unknown as ProfileRow
+        if (!/[%_]/.test(clean)) {
+          const ci = await supabase
+            .from('profiles')
+            .select(selectExpr)
+            .ilike('username', clean)
+            .limit(1)
+          if (!ci.error && ci.data?.[0]) {
+            return ci.data[0] as unknown as ProfileRow
+          }
+        }
+        return null
+      }
+
+      const missingCol = extractMissingColumn(exact.error.message || '')
+      if (missingCol && cols.some((c) => c.toLowerCase() === missingCol.toLowerCase())) {
+        cols = cols.filter((c) => c.toLowerCase() !== missingCol.toLowerCase())
+        continue
+      }
+
+      // Column permission error (42501) or schema mismatch: fall through to next tier.
+      console.error('[ProfilePage] anon fallback query error:', exact.error.message)
+      break
+    }
+  }
+
+  return null
+}
 
 async function getRawProfile(username: string): Promise<ProfileRow | null> {
-  const clean = username.toLowerCase()
+  const clean = decodeURIComponent(username).trim().toLowerCase()
+  if (!clean) return null
+
+  let adminErrored = false
   try {
     const admin = createSupabaseAdmin()
-    const { data } = await admin
+    const exact = await admin
       .from('profiles')
       .select('*')
       .eq('username', clean)
       .maybeSingle()
-    if (data) return data as ProfileRow
-  } catch {
-    // Fall back to column-whitelisted anon lookup if service role is unavailable.
+
+    if (!exact.error) {
+      if (exact.data) return exact.data as ProfileRow
+      if (!/[%_]/.test(clean)) {
+        const ci = await admin
+          .from('profiles')
+          .select('*')
+          .ilike('username', clean)
+          .limit(1)
+        if (!ci.error && ci.data?.[0]) return ci.data[0] as ProfileRow
+      }
+      return null
+    }
+
+    adminErrored = true
+    console.error('[ProfilePage] service-role lookup failed:', exact.error.message)
+  } catch (err) {
+    adminErrored = true
+    console.error(
+      '[ProfilePage] createSupabaseAdmin unavailable:',
+      err instanceof Error ? err.message : 'unknown error'
+    )
   }
 
-  const { data } = await supabase
-    .from('profiles')
-    .select(PUBLIC_FALLBACK_COLUMNS)
-    .eq('username', clean)
-    .maybeSingle()
-  if (!data) return null
-  return data as ProfileRow
+  if (adminErrored) {
+    try {
+      const supabaseServer = createClient()
+      const {
+        data: { user },
+      } = await supabaseServer.auth.getUser()
+      if (user) {
+        const ownRes = await supabaseServer
+          .from('profiles')
+          .select('*')
+          .eq('username', clean)
+          .maybeSingle()
+        if (!ownRes.error && ownRes.data) {
+          return ownRes.data as ProfileRow
+        }
+      }
+    } catch {
+      // Ignore SSR auth error and continue to anon lookup.
+    }
+  }
+
+  return queryAnonProfile(clean)
 }
 
 function sanitizePublicProfile(row: ProfileRow, isOwner: boolean): ProfileRow {
@@ -61,7 +263,6 @@ function sanitizePublicProfile(row: ProfileRow, isOwner: boolean): ProfileRow {
     owner_id: isOwner ? row.owner_id : undefined,
     username: row.username,
     name: row.name,
-    business: row.business,
     title: row.title,
     bio: row.bio,
     about: row.about,
