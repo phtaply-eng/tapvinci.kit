@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import Image from 'next/image'
 import { Fraunces, DM_Sans } from 'next/font/google'
@@ -17,6 +18,38 @@ const dmSans = DM_Sans({ subsets: ['latin'], variable: '--font-dmsans', display:
 
 // ---- Edit these in one place ----
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
+
+const HOME_TITLE = 'TapVinci | NFC Digital Business Card Philippines - Tap. Connect. Remember.'
+const HOME_DESCRIPTION =
+  'Premium NFC digital business cards in the Philippines. Tap to share your profile, links and contact. Digital Only \u20b1399, Card + Digital \u20b1799. Pay via GCash or Maya. No monthly fee.'
+
+export const metadata: Metadata = {
+  title: HOME_TITLE,
+  description: HOME_DESCRIPTION,
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    url: SITE_URL,
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    siteName: 'TapVinci',
+    locale: 'en_PH',
+    images: [
+      {
+        url: '/logo.png',
+        width: 1200,
+        height: 630,
+        alt: 'TapVinci - NFC Digital Business Card Philippines',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    images: ['/logo.png'],
+  },
+}
 const CONTACT_EMAIL = 'tapvinci@yahoo.com'
 const SOCIALS = [
   { key: 'facebook', label: 'Facebook', href: 'https://facebook.com/shua.vallinas', icon: 'fa-brands fa-facebook-f' },

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import NextImage from 'next/image'
+import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { useSearchParams } from 'next/navigation'
 import { useAdmin } from '@/components/admin/AdminContext'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
@@ -445,12 +447,15 @@ export default function BusinessProfilesSection({
                   >
                     <td>
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-[#121214] border border-[#2A2A2A] overflow-hidden flex items-center justify-center text-xs font-bold text-[#D4AF37] shrink-0">
+                        <div className="relative w-9 h-9 rounded-full bg-[#121214] border border-[#2A2A2A] overflow-hidden flex items-center justify-center text-xs font-bold text-[#D4AF37] shrink-0">
                           {profile.hero_image || profile.avatar_url ? (
-                            <img
+                            <NextImage
                               src={String(profile.hero_image || profile.avatar_url)}
                               alt={getDisplayName(profile)}
-                              className="w-full h-full object-cover"
+                              fill
+                              sizes="36px"
+                              className="object-cover"
+                              unoptimized={!isOptimizableImageSrc(profile.hero_image || profile.avatar_url)}
                             />
                           ) : (
                             getDisplayName(profile).slice(0, 2).toUpperCase()

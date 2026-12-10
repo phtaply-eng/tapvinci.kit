@@ -1,5 +1,21 @@
 import type { Metadata, Viewport } from 'next'
+import { Montserrat, Playfair_Display } from 'next/font/google'
 import './globals.css'
+
+const playfairDisplay = Playfair_Display({
+  subsets: ['latin'],
+  weight: ['600', '700'],
+  style: ['normal', 'italic'],
+  variable: '--font-playfair',
+  display: 'swap',
+})
+
+const montserrat = Montserrat({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-montserrat',
+  display: 'swap',
+})
 
 const SITE_URL = 'https://tapvinci.vercel.app'
 const SITE_NAME = 'TapVinci'
@@ -69,8 +85,8 @@ export const metadata: Metadata = {
       { url: '/icon.png', type: 'image/png', sizes: '512x512' },
     ],
     apple: [
-      { url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
       { url: '/apple-icon.png', sizes: '180x180', type: 'image/png' },
+      { url: '/apple-icon-180.png', sizes: '180x180', type: 'image/png' },
     ],
     shortcut: '/favicon.ico',
   },
@@ -184,7 +200,20 @@ const jsonLd = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" style={{ overflowX: 'clip' }}>
+    <html
+      lang="en"
+      className={`${playfairDisplay.variable} ${montserrat.variable}`}
+      style={{ overflowX: 'clip' }}
+    >
+      <head>
+        <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"
+          crossOrigin="anonymous"
+          referrerPolicy="no-referrer"
+        />
+      </head>
       <body style={{ overflowX: 'clip', margin: 0 }}>
         <script
           type="application/ld+json"

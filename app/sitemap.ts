@@ -1,50 +1,103 @@
 import type { MetadataRoute } from 'next'
 import { createClient } from '@supabase/supabase-js'
 
+export const dynamic = 'force-dynamic'
+
+const RESERVED_USERNAMES = new Set([
+  'admin',
+  'dashboard',
+  'login',
+  'create',
+  'api',
+  'auth',
+  'c',
+  'card',
+  'reviews',
+  'student-card',
+  'shua',
+])
+
+const GUARANTEED_PUBLIC_DEMOS = ['shuashushu', 'tapvinci'] as const
+
+type SitemapProfileRow = {
+  username?: string | null
+  created_at?: string | null
+  is_active?: boolean | null
+  is_demo?: boolean | null
+  payment_status?: string | null
+  deactivated_at?: string | null
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const base = 'https://tapvinci.vercel.app'
-  
-  // Initialize Supabase (using the public anon key since this runs on the server)
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  const base = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
+  const now = new Date()
+
+  const profileDates = new Map<string, Date>()
+  for (const demo of GUARANTEED_PUBLIC_DEMOS) {
+    profileDates.set(demo, now)
+  }
+
+  try {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    if (url && anonKey) {
+      const supabase = createClient(url, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('username, created_at, is_active, is_demo, payment_status, deactivated_at')
+        .eq('is_active', true)
+        .is('deactivated_at', null)
+
+      for (const profile of (profiles || []) as SitemapProfileRow[]) {
+        const handle = String(profile.username || '').trim().toLowerCase()
+        if (!handle || RESERVED_USERNAMES.has(handle)) continue
+        if (!/^[a-z0-9_-]{1,64}$/.test(handle)) continue
+
+        const pay = String(profile.payment_status || '').trim().toLowerCase()
+        const isDemo =
+          profile.is_demo === true || (GUARANTEED_PUBLIC_DEMOS as readonly string[]).includes(handle)
+        const isPublicPaid = pay !== 'pending' && pay !== 'unpaid' && pay !== 'failed'
+        if (!isDemo && !isPublicPaid) continue
+
+        const modified = profile.created_at ? new Date(profile.created_at) : now
+        profileDates.set(handle, Number.isNaN(modified.getTime()) ? now : modified)
+      }
+    }
+  } catch {
+    // Keep static routes and guaranteed public demos if database lookup fails.
+  }
+
+  const profileUrls: MetadataRoute.Sitemap = Array.from(profileDates.entries()).map(
+    ([handle, lastModified]) => ({
+      url: `${base}/${encodeURIComponent(handle)}`,
+      lastModified,
+      changeFrequency: 'weekly',
+      priority: (GUARANTEED_PUBLIC_DEMOS as readonly string[]).includes(handle) ? 0.7 : 0.6,
+    })
   )
 
-  // 1. Fetch all active, public profiles from your database
-  const { data: profiles } = await supabase
-    .from('profiles')
-    .select('username, updated_at')
-    .eq('is_active', true)
-    // .eq('is_demo', false) // Uncomment this if you want to hide demo accounts from Google
-
-  // 2. Map the profiles to sitemap format
-  const profileUrls = (profiles || []).map((profile) => ({
-    url: `${base}/${profile.username}`,
-    lastModified: profile.updated_at ? new Date(profile.updated_at) : new Date(),
-    changeFrequency: 'weekly' as const,
-    priority: 0.6,
-  }))
-
-  // 3. Combine static pages with dynamic profiles
   return [
     {
       url: `${base}/`,
-      lastModified: new Date(),
+      lastModified: now,
       changeFrequency: 'weekly',
       priority: 1.0,
     },
     {
-      url: `${base}/reviews`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.8,
-    },
-    {
       url: `${base}/card`,
-      lastModified: new Date(),
+      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.7,
     },
-    ...profileUrls, // Spread all the user profiles here
+    {
+      url: `${base}/reviews`,
+      lastModified: now,
+      changeFrequency: 'weekly',
+      priority: 0.8,
+    },
+    ...profileUrls,
   ]
 }

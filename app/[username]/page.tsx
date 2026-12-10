@@ -316,16 +316,70 @@ function getProfilePublicState(row: ProfileRow): 'public' | 'pending' | 'blocked
   return 'public'
 }
 
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
+
 export async function generateMetadata({ params }: { params: { username: string } }): Promise<Metadata> {
   const p = await getRawProfile(params.username)
-  if (!p) return { title: 'Not found — TapVinci' }
+  if (!p) {
+    return {
+      title: 'Profile Not Found — TapVinci',
+      description: 'This TapVinci digital business card profile could not be found.',
+      robots: { index: false, follow: false },
+    }
+  }
   const state = getProfilePublicState(p)
-  if (state === 'pending') return { title: 'Pending Verification — TapVinci' }
-  if (state === 'blocked') return { title: 'Not found — TapVinci' }
+  if (state === 'pending') {
+    return {
+      title: 'Pending Verification — TapVinci',
+      description: 'This TapVinci profile is currently pending verification.',
+      robots: { index: false, follow: false },
+    }
+  }
+  if (state === 'blocked') {
+    return {
+      title: 'Profile Not Found — TapVinci',
+      description: 'This TapVinci digital business card profile is unavailable.',
+      robots: { index: false, follow: false },
+    }
+  }
+
+  const handle = String(p.username || params.username).trim()
+  const displayName = String(p.name || '').trim() || handle
+  const pageTitle = `${displayName} (@${handle}) — TapVinci`
+  const description = String(
+    p.bio || p.title || p.about || `${displayName} (@${handle}) on TapVinci — NFC Digital Business Card`
+  )
+    .trim()
+    .slice(0, 160)
+  const ogImage = p.hero_image || p.avatar_url || '/logo.png'
+  const canonicalPath = `/${encodeURIComponent(handle)}`
+
   return {
-    title: `${p.name} — TapVinci`,
-    description: p.bio || p.title || 'Digital card',
-    openGraph: { title: p.name, description: p.bio || p.title || undefined, images: p.hero_image ? [p.hero_image] : undefined },
+    title: pageTitle,
+    description,
+    alternates: {
+      canonical: canonicalPath,
+    },
+    openGraph: {
+      type: 'profile',
+      url: `${SITE_URL}${canonicalPath}`,
+      title: pageTitle,
+      description,
+      siteName: 'TapVinci',
+      locale: 'en_PH',
+      images: [
+        {
+          url: ogImage,
+          alt: `${displayName} (@${handle}) — TapVinci`,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: pageTitle,
+      description,
+      images: [ogImage],
+    },
   }
 }
 

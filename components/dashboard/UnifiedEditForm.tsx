@@ -1,6 +1,8 @@
 'use client'
 
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import NextImage from 'next/image'
+import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { createClient } from '../../lib/supabase-browser'
 import { resetMyViewsAction } from '@/app/actions'
 import { SOCIALS_CONFIG, THEMES, isValidSpotifyUrl } from '../../lib/profile-config'
@@ -340,8 +342,14 @@ export default function UnifiedEditForm({
           />
           {profile.hero_image ? (
             <div className="flex items-center gap-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={profile.hero_image} alt="Hero preview" className="h-16 w-16 rounded-lg object-cover" />
+              <NextImage
+                src={profile.hero_image}
+                alt="Hero preview"
+                width={64}
+                height={64}
+                className="h-16 w-16 rounded-lg object-cover"
+                unoptimized={!isOptimizableImageSrc(profile.hero_image)}
+              />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs text-white">
                   {heroUploading ? 'Uploading...' : 'Profile photo set'}
@@ -759,11 +767,13 @@ export default function UnifiedEditForm({
               <div className="flex flex-col items-center">
                 {profile.gcash_qr_url ? (
                   <div className="relative">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <NextImage
                       src={profile.gcash_qr_url}
                       alt="GCash"
+                      width={48}
+                      height={48}
                       className="h-12 w-12 rounded-lg bg-white object-contain p-1"
+                      unoptimized={!isOptimizableImageSrc(profile.gcash_qr_url)}
                     />
                     <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/60 opacity-0 transition-all group-hover:opacity-100">
                       <span className="text-[10px] font-bold text-white">Change</span>
@@ -812,11 +822,13 @@ export default function UnifiedEditForm({
               <div className="flex flex-col items-center">
                 {profile.maya_qr_url ? (
                   <div className="relative">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <NextImage
                       src={profile.maya_qr_url}
                       alt="Maya"
+                      width={48}
+                      height={48}
                       className="h-12 w-12 rounded-lg bg-white object-contain p-1"
+                      unoptimized={!isOptimizableImageSrc(profile.maya_qr_url)}
                     />
                     <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/60 opacity-0 transition-all group-hover:opacity-100">
                       <span className="text-[10px] font-bold text-white">Change</span>

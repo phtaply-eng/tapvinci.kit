@@ -1,14 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Montserrat:wght@600&display=swap');
-@import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 /* Pricing fonts - moved from component to fix hydration */
-.pv-serif { font-family: 'Playfair Display', Georgia, serif; }
-.pv-serif-italic { font-family: 'Playfair Display', Georgia, serif; font-style: italic; }
-.pv-mont { font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif; }
+.pv-serif { font-family: var(--font-playfair), 'Playfair Display', Georgia, serif; }
+.pv-serif-italic { font-family: var(--font-playfair), 'Playfair Display', Georgia, serif; font-style: italic; }
+.pv-mont { font-family: var(--font-montserrat), 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif; }
 
 /* ============ TapVinci design tokens â€” black / gold luxury ============ */
 :root {
@@ -791,7 +788,7 @@ body {
 
 /* ===== SURGICAL FONT COPY - Shua Vallinas Hero - NO SPAM ===== */
 .name-font-taply {
-  font-family: 'Playfair Display', Georgia, serif;
+  font-family: var(--font-playfair), 'Playfair Display', Georgia, serif;
   font-weight: 700;
   font-size: clamp(30px, 7vw, 36px);
   line-height: 1.08;
@@ -803,7 +800,7 @@ body {
 }
 
 .subtitle-gold {
-  font-family: 'Montserrat', 'Inter', system-ui, sans-serif;
+  font-family: var(--font-montserrat), 'Montserrat', 'Inter', system-ui, sans-serif;
   font-size: 9px !important;
   font-weight: 700 !important;
   line-height: 1.5 !important;
@@ -897,7 +894,7 @@ body {
 
 .tv-home { --tv-bg:#050505; --tv-gold:#D4AF37; --tv-gold2:#E8C766; --tv-gold3:#FFC21C; --tv-ivory:#FFFBF7; --tv-body:#A3A3AB;
   --tv-glass: rgba(30,30,32,.55); --tv-line: rgba(212,175,55,.22); --tv-ease: cubic-bezier(.22,1,.36,1); --tv-spring: cubic-bezier(.34,1.56,.64,1);
-  --tv-display: var(--font-fraunces), 'Playfair Display', Georgia, serif; --tv-sans: var(--font-dmsans), Inter, system-ui, sans-serif;
+  --tv-display: var(--font-fraunces), var(--font-playfair), 'Playfair Display', Georgia, serif; --tv-sans: var(--font-dmsans), Inter, system-ui, sans-serif;
   position: relative; min-height: 100vh; background: var(--tv-bg); color: var(--tv-body); font-family: var(--tv-sans); line-height: 1.7; overflow-x: clip;
   background-image: radial-gradient(1100px 620px at 50% -10%, rgba(212,175,55,.16), transparent 62%), radial-gradient(800px 520px at 100% 42%, rgba(212,175,55,.06), transparent 70%), radial-gradient(700px 480px at -10% 78%, rgba(212,175,55,.06), transparent 70%); }
 /* gold-tinted film grain */
@@ -1267,7 +1264,7 @@ html:has(.tv-home) { scroll-behavior: smooth; }
   font-size: 10px !important;
   opacity: 0.2 !important;
   color: #F5F1E8 !important;
-  font-family: Montserrat, sans-serif !important;
+  font-family: var(--font-montserrat), Montserrat, sans-serif !important;
   letter-spacing: 0.8px !important;
   text-decoration: none !important;
   display: inline-block !important;
@@ -1331,7 +1328,7 @@ html:has(.tv-home) { scroll-behavior: smooth; }
 .tv-reviews-form-sub { font-size: 12px; color: #6B7280; margin-top: 4px; }
 .tv-reviews-form { margin-top: 20px; display: flex; flex-direction: column; gap: 18px; }
 .tv-reviews-field label { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase; font-weight: 700; color: #6B7280; margin-bottom: 8px; }
-.tv-reviews-input, .tv-reviews-textarea { width: 100%; background: #1E1E20; border: 1px solid #2A2A2A; border-radius: 12px; padding: 12px 14px; color: #F5F1E8; font-size: 14px; font-family: Montserrat, sans-serif; outline: none; transition: border-color 0.2s; }
+.tv-reviews-input, .tv-reviews-textarea { width: 100%; background: #1E1E20; border: 1px solid #2A2A2A; border-radius: 12px; padding: 12px 14px; color: #F5F1E8; font-size: 14px; font-family: var(--font-montserrat), Montserrat, sans-serif; outline: none; transition: border-color 0.2s; }
 .tv-reviews-input:focus, .tv-reviews-textarea:focus { border-color: #D4AF37; }
 .tv-reviews-textarea { resize: vertical; min-height: 100px; line-height: 1.6; }
 .tv-char-count { font-weight: 400; color: #4B5563; }
@@ -1357,7 +1354,7 @@ html:has(.tv-home) { scroll-behavior: smooth; }
 .tv-review-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .tv-review-user { display: flex; gap: 10px; align-items: center; }
 .tv-review-avatar { width: 36px; height: 36px; border-radius: 50%; background: #1E1E20; border: 1px solid rgba(212,175,55,0.2); color: #D4AF37; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
-.tv-review-name { font-size: 14px; font-weight: 700; color: #F5F1E8; font-family: Montserrat, sans-serif; }
+.tv-review-name { font-size: 14px; font-weight: 700; color: #F5F1E8; font-family: var(--font-montserrat), Montserrat, sans-serif; }
 .tv-review-date { font-size: 10px; color: #6B7280; margin-top: 2px; }
 .tv-review-comment { margin-top: 12px; font-size: 14px; line-height: 1.6; color: rgba(245,241,232,0.8); }
 

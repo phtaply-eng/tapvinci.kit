@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase-server'
 import { findLinkedPhysicalCard } from '@/lib/claim-card'
@@ -5,6 +6,13 @@ import type { PlanTier } from '@/components/PaymentModal'
 import CreateProfileClient from './CreateProfileClient'
 
 export const dynamic = 'force-dynamic'
+
+export const metadata: Metadata = {
+  title: 'Create Your TapVinci Profile — TapVinci',
+  description:
+    'Build and activate your TapVinci NFC digital business card. Digital Only \u20b1399 or Card + Digital \u20b1799.',
+  robots: { index: false, follow: false },
+}
 
 type CreatePageProps = {
   searchParams: { [key: string]: string | string[] | undefined }

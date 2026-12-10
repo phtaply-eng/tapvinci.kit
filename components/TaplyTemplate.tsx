@@ -2,10 +2,12 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
+import Image from 'next/image'
 import LoginModal from '@/components/LoginModal'
 import SpotifyPlayer from '@/components/SpotifyPlayer'
 import { getStreakCount, getTapCount, getVisibleEducation } from '../lib/profile-display'
 import { isProfileOwner } from '../lib/profile-ownership'
+import { isOptimizableImageSrc } from '../lib/image-utils'
 import { createClient } from '../lib/supabase-browser'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
@@ -553,12 +555,15 @@ export default function TaplyTemplate({
 
             {/* Image Container */}
             <div className="relative flex-1 h-[250px] sm:h-[280px] rounded-2xl overflow-hidden group border border-white/5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <Image
                 src={gallery[currentGalleryIndex].src}
                 alt={gallery[currentGalleryIndex].alt || 'Gallery Image'}
-                className="w-full h-full object-cover cursor-pointer transition-transform duration-500 hover:scale-105"
+                fill
+                sizes="(max-width: 640px) 85vw, 400px"
+                loading="lazy"
+                className="object-cover cursor-pointer transition-transform duration-500 hover:scale-105"
                 onClick={() => openLightbox(currentGalleryIndex)}
+                unoptimized={!isOptimizableImageSrc(gallery[currentGalleryIndex].src)}
               />
               
               {/* Dots Indicator - FIXED TYPES HERE */}
@@ -599,12 +604,14 @@ export default function TaplyTemplate({
                   onClick={() => openLightbox(i)}
                   className="group relative w-full aspect-square snap-start overflow-hidden rounded-xl border border-white/5"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Image
                     src={item.src}
                     alt={item.alt || `Gallery ${i + 1}`}
+                    fill
+                    sizes="(max-width: 640px) 45vw, 220px"
                     loading="lazy"
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="object-cover transition-transform duration-300 group-hover:scale-105"
+                    unoptimized={!isOptimizableImageSrc(item.src)}
                   />
                 </button>
               ))}
@@ -884,45 +891,6 @@ export default function TaplyTemplate({
     </footer>
   )
 
-  if (!mounted) {
-    return (
-      <div className="taply-gold-wrapper" style={{ background: '#050505' }}>
-        <div className="phone-wrap">
-          <main
-            className="taply-card"
-            style={{
-              background: '#121214',
-              border: '1px solid #242426',
-              borderRadius: '36px',
-              width: '390px',
-            }}
-          >
-            <div style={{ height: '380px', background: '#1A1B1F' }} />
-            <div style={{ padding: '24px', textAlign: 'center' }}>
-              <div
-                style={{
-                  height: '32px',
-                  background: '#27272a',
-                  borderRadius: '8px',
-                  marginBottom: '12px',
-                }}
-              />
-              <div
-                style={{
-                  height: '12px',
-                  background: '#27272a',
-                  borderRadius: '4px',
-                  width: '60%',
-                  margin: '0 auto',
-                }}
-              />
-            </div>
-          </main>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <>
       <LoginModal
@@ -988,14 +956,26 @@ export default function TaplyTemplate({
 
             <section suppressHydrationWarning className="taply-profile">
               <div className="taply-hero">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={heroImg} alt="Profile" className="taply-profile-img" />
+                {heroImg ? (
+                  <Image
+                    src={heroImg}
+                    alt={`${localProfile.name || localProfile.username || 'Profile'} photo`}
+                    fill
+                    priority
+                    sizes="(max-width: 640px) 100vw, 480px"
+                    className="taply-profile-img"
+                    style={{ objectPosition: localProfile.photoFocus || 'center 30%' }}
+                    unoptimized={!isOptimizableImageSrc(heroImg)}
+                  />
+                ) : (
+                  <div className="h-full w-full bg-[#151518]" aria-hidden="true" />
+                )}
               </div>
               <div suppressHydrationWarning className="taply-profile-body text-center">
                 <h1
                   className="name-font-taply"
                   style={{
-                    fontFamily: "'Playfair Display', Georgia, serif",
+                    fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif",
                     fontSize: 'clamp(30px, 7vw, 36px)',
                     fontWeight: 700,
                     lineHeight: '1.08',
@@ -1012,7 +992,7 @@ export default function TaplyTemplate({
                 <p
                   className="subtitle-gold job-title"
                   style={{
-                    fontFamily: "'Montserrat', 'Inter', system-ui, sans-serif",
+                    fontFamily: "var(--font-montserrat), 'Montserrat', 'Inter', system-ui, sans-serif",
                     fontSize: '8px',
                     fontWeight: 500,
                     lineHeight: '1.4',
@@ -1200,11 +1180,14 @@ export default function TaplyTemplate({
                   </span>
                 </div>
                 <div className="mb-4 flex justify-center rounded-2xl bg-white p-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Image
                     src={activeTab === 'gcash' ? gcashQR : mayaQR}
                     alt={`${activeTab} QR`}
+                    width={200}
+                    height={200}
+                    loading="lazy"
                     className="h-[200px] w-[200px] rounded-xl object-contain"
+                    unoptimized={!isOptimizableImageSrc(activeTab === 'gcash' ? gcashQR : mayaQR)}
                   />
                 </div>
                 <p className="mb-6 text-center text-[11px] leading-relaxed text-[#A1A1A1]">
@@ -1282,18 +1265,22 @@ export default function TaplyTemplate({
                 onTouchEnd={handleMouseUp}
                 onDoubleClick={() => (zoom === 1 ? handleZoomIn() : handleReset())}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <Image
                   src={gallery[lightboxIndex].src}
-                  alt={gallery[lightboxIndex].alt}
+                  alt={gallery[lightboxIndex].alt || 'Gallery image'}
+                  width={900}
+                  height={700}
                   style={{
                     maxWidth: '100%',
                     maxHeight: '100%',
+                    width: 'auto',
+                    height: 'auto',
                     objectFit: 'contain',
                     transform: `scale(${zoom}) translate(${pan.x / zoom}px, ${pan.y / zoom}px)`,
                     transition: isDragging ? 'none' : 'transform 0.2s ease',
                   }}
                   draggable={false}
+                  unoptimized={!isOptimizableImageSrc(gallery[lightboxIndex].src)}
                 />
               </div>
               {gallery.length > 1 && (
@@ -1362,14 +1349,18 @@ export default function TaplyTemplate({
             {gallery.length > 1 && (
               <div className="mt-4 flex max-w-[90vw] justify-center gap-2 overflow-x-auto">
                 {gallery.map((img: any, i: number) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <Image
                     key={i}
                     src={img.src}
+                    alt={img.alt || `Gallery thumbnail ${i + 1}`}
+                    width={56}
+                    height={56}
+                    loading="lazy"
                     onClick={() => setLightboxIndex(i)}
                     className={`h-14 w-14 flex-shrink-0 cursor-pointer rounded-lg border-2 object-cover ${
                       i === lightboxIndex ? 'border-[#D4AF37]' : 'border-transparent opacity-60'
                     }`}
+                    unoptimized={!isOptimizableImageSrc(img.src)}
                   />
                 ))}
               </div>

@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
+import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
@@ -9,8 +10,14 @@ import { signOutAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
-const SERIF = "'Playfair Display', Georgia, serif"
-const SANS = "Montserrat, Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+export const metadata: Metadata = {
+  title: 'Claim Your NFC Card — TapVinci',
+  description: 'Activate and link your physical TapVinci NFC digital business card.',
+  robots: { index: false, follow: false },
+}
+
+const SERIF = "var(--font-playfair), 'Playfair Display', Georgia, serif"
+const SANS = "var(--font-montserrat), Montserrat, Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 const GOLD = '#D4AF37'
 
 const MESSAGES: Record<string, string> = {

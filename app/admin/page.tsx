@@ -1,6 +1,8 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import NextImage from 'next/image'
+import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { useRouter } from 'next/navigation'
 import { RotateCcw } from 'lucide-react'
 import { SOCIALS_CONFIG } from '@/lib/profile-config'
@@ -1902,7 +1904,14 @@ export default function AdminPage() {
                   <input ref={heroInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const files = e.target.files; handleHeroUpload(files); e.target.value = '' }} />
                   {editForm.hero_image ? (
                     <div className="flex items-center gap-3">
-                      <img src={editForm.hero_image} alt="Hero preview" className="w-16 h-16 rounded-lg object-cover bg-white/5 shrink-0" />
+                      <NextImage
+                        src={editForm.hero_image}
+                        alt="Hero preview"
+                        width={64}
+                        height={64}
+                        className="w-16 h-16 rounded-lg object-cover bg-white/5 shrink-0"
+                        unoptimized={!isOptimizableImageSrc(editForm.hero_image)}
+                      />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs text-white truncate">{uploading === 'hero' ? 'Uploading...' : 'Hero image set'}</p>
                         <p className="text-[11px] text-[#D4AF37] mt-1">Click or drag a new image to replace</p>
@@ -1959,7 +1968,15 @@ export default function AdminPage() {
                   <div className="grid grid-cols-4 gap-2">
                     {editForm.gallery.map((item, idx) => (
                       <div key={`${item.src}-${idx}`} className="relative group rounded-lg overflow-hidden border border-[#2A2A2A] bg-[#1A1A1C] aspect-square">
-                        <img src={item.src} alt={item.alt || 'Gallery photo'} className="w-full h-full object-cover" />
+                        <NextImage
+                          src={item.src}
+                          alt={item.alt || 'Gallery photo'}
+                          fill
+                          sizes="120px"
+                          loading="lazy"
+                          className="object-cover"
+                          unoptimized={!isOptimizableImageSrc(item.src)}
+                        />
                         <button
                           type="button"
                           onClick={() => removeGalleryItem(idx)}
@@ -2187,7 +2204,14 @@ export default function AdminPage() {
                         <input ref={qr.ref} type="file" accept="image/png,image/jpeg,image/jpg,image/webp" className="hidden" onChange={(e) => { const files = e.target.files; handleQrUpload(files, qr.kind); e.target.value = '' }} />
                         {qr.url ? (
                           <div className="flex items-center gap-3">
-                            <img src={qr.url} alt={qr.label} className="w-12 h-12 rounded-[8px] object-contain bg-white p-1 shrink-0" />
+                            <NextImage
+                              src={qr.url}
+                              alt={qr.label}
+                              width={48}
+                              height={48}
+                              className="w-12 h-12 rounded-[8px] object-contain bg-white p-1 shrink-0"
+                              unoptimized={!isOptimizableImageSrc(qr.url)}
+                            />
                             <div className="flex-1 min-w-0 text-left">
                               <p className="text-[12px] font-semibold text-white truncate">{uploading === qr.kind ? 'Uploading...' : 'QR uploaded'}</p>
                               <p className="text-[10px] text-[#D4AF37] mt-0.5">Click or drag to replace</p>
@@ -2395,12 +2419,13 @@ export default function AdminPage() {
 
             <div className="admin-qr-print">
               <div className="admin-qr-white-box">
-                <img
+                <NextImage
                   src={`https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=0&format=png&data=${encodeURIComponent(qrUrl)}`}
                   alt={`QR code for ${qrUrl}`}
                   width={228}
                   height={228}
                   className="w-full h-full"
+                  unoptimized
                 />
               </div>
               <p className="text-[11px] text-[#D4AF37] mt-3 uppercase tracking-widest admin-qr-caption">{displayName(selectedProfile) || selectedProfile.username} • {themeLabel(selectedProfile)}</p>
@@ -2444,7 +2469,14 @@ export default function AdminPage() {
             </div>
             
             <div className="bg-white rounded-xl p-2 max-h-[60vh] overflow-auto flex justify-center border border-[#2A2A2A]">
-              <img src={receiptModal.url} alt="Payment Receipt" className="max-w-full h-auto object-contain" />
+              <NextImage
+                src={receiptModal.url}
+                alt="Payment Receipt"
+                width={600}
+                height={800}
+                className="max-w-full h-auto object-contain"
+                unoptimized
+              />
             </div>
             
             <div className="mt-6 flex gap-3">

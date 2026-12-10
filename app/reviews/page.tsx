@@ -1,6 +1,7 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { Fraunces, DM_Sans } from 'next/font/google'
 import SiteFooter from '../../components/SiteFooter'
 
@@ -229,7 +230,7 @@ export default function ReviewsPage() {
       <header className="tv-reviews-header">
         <div className="tv-wrap tv-reviews-header-inner">
           <Link href="/" className="tv-reviews-logo">
-            <img src="/logo.png" alt="TapVinci" onError={(e) => { (e.target as HTMLImageElement).src = '/tapvinci-logo.png' }} />
+            <Image src="/logo.png" alt="TapVinci" width={132} height={36} className="h-8 w-auto object-contain" priority />
           </Link>
           <Link href="/" className="tv-reviews-back mr-11">
             <i className="fa-solid fa-arrow-left"></i> Back to Home

@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import Image from 'next/image'
+import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { PAYMENT_QR_CONFIG, type PaymentQrEntry, type TapVinciPaymentMethod } from '@/lib/payment-qr-config'
 
 export type PlanTier = 'digital' | 'card'
@@ -752,10 +754,13 @@ export default function PaymentModal({
                   {qrInfo.qrSrc ? (
                     <>
                       <div className="h-48 w-48 rounded-xl bg-white p-3 shadow-[0_10px_35px_rgba(0,0,0,0.45)]">
-                        <img
+                        <Image
                           src={qrInfo.qrSrc}
                           alt={`${qrInfo.label} QR code`}
+                          width={168}
+                          height={168}
                           className="w-full h-full object-contain rounded-lg"
+                          unoptimized={!isOptimizableImageSrc(qrInfo.qrSrc)}
                         />
                       </div>
                       {(qrInfo.accountName || qrInfo.accountNumber) && (
@@ -968,10 +973,13 @@ export default function PaymentModal({
                     <div className="flex items-center gap-3">
                       <div className="relative shrink-0">
                         {previewUrl ? (
-                          <img
+                          <Image
                             src={previewUrl}
                             alt="Receipt preview"
+                            width={48}
+                            height={48}
                             className="h-12 w-12 rounded-lg border border-white/10 object-cover"
+                            unoptimized
                           />
                         ) : (
                           <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-white/10 bg-[#1A1A1E] text-zinc-400">
