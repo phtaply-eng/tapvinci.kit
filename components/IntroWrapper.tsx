@@ -1,36 +1,41 @@
 'use client'
 import { useState, useEffect, useCallback } from 'react'
-import { AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence } from 'framer-motion'
 import IntroOverlay from './IntroOverlay'
 
-const INTRO_STORAGE_KEY = 'tapvinci_intro_seen'
-
 export default function IntroWrapper({ children }: { children: React.ReactNode }) {
-  // Default to false on SSR/first paint so crawlers and users immediately see real HTML.
-  const [showIntro, setShowIntro] = useState(false)
+  // Always show on page load (no sessionStorage limit), while keeping children
+  // mounted in SSR HTML for crawlers and immediate underlying paint.
+  const [showIntro, setShowIntro] = useState(true)
+  const [isMounted, setIsMounted] = useState(false)
 
   useEffect(() => {
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (prefersReduced) return
-
-    let alreadySeen = false
-    try {
-      alreadySeen = window.sessionStorage.getItem(INTRO_STORAGE_KEY) === '1'
-    } catch {
-      alreadySeen = false
+    if (prefersReduced) {
+      setShowIntro(false)
     }
-
-    if (!alreadySeen) {
-      setShowIntro(true)
-    }
+    setIsMounted(true)
   }, [])
 
-  const handleIntroComplete = useCallback(() => {
-    try {
-      window.sessionStorage.setItem(INTRO_STORAGE_KEY, '1')
-    } catch {
-      // Ignore storage errors in private browsing.
+  // Lock horizontal scroll while intro is visible.
+  useEffect(() => {
+    if (!isMounted || !showIntro) return
+    const html = document.documentElement
+    const body = document.body
+    const prevHtmlOverflow = html.style.overflowX
+    const prevBodyOverflow = body.style.overflowX
+    const prevBodyPosition = body.style.position
+    html.style.overflowX = 'clip'
+    body.style.overflowX = 'clip'
+    body.style.position = 'relative'
+    return () => {
+      html.style.overflowX = prevHtmlOverflow
+      body.style.overflowX = prevBodyOverflow
+      body.style.position = prevBodyPosition
     }
+  }, [showIntro, isMounted])
+
+  const handleIntroComplete = useCallback(() => {
     setShowIntro(false)
   }, [])
 
@@ -40,12 +45,18 @@ export default function IntroWrapper({ children }: { children: React.ReactNode }
         {showIntro && <IntroOverlay onComplete={handleIntroComplete} />}
       </AnimatePresence>
 
-      <div
+      <motion.div
+        initial={false}
+        animate={{ scale: showIntro ? 0.985 : 1 }}
+        transition={{
+          duration: 1.0,
+          ease: [0.22, 1, 0.36, 1],
+        }}
         className="min-h-screen"
         style={{ overflowX: 'clip', width: '100%', maxWidth: '100vw' }}
       >
         {children}
-      </div>
+      </motion.div>
     </>
   )
 }
