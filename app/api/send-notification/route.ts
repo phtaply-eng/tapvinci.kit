@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}))
     const username = String(body?.username || '').trim().toLowerCase().slice(0, 60)
     const rawType = String(body?.type || 'created').trim().toLowerCase()
-    if (rawType !== 'created' && rawType !== 'updated') {
+    if (rawType !== 'created' && rawType !== 'updated' && rawType !== 'payment') {
       return NextResponse.json({ error: 'Invalid notification type' }, { status: 400 })
     }
     const type: NotificationEventType = rawType

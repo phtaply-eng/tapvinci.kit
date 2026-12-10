@@ -24,6 +24,7 @@ type ProfileRow = Profile & {
   maya_qr?: string | null
   is_demo?: boolean | null
   payment_status?: string | null
+  payment_note?: string | null
   deactivated_at?: string | null
 }
 
@@ -307,31 +308,54 @@ function sanitizePublicProfile(row: ProfileRow, isOwner: boolean): ProfileRow {
   }
 }
 
-function getProfilePublicState(row: ProfileRow): 'public' | 'pending' | 'blocked' {
+function getProfilePublicState(row: ProfileRow): 'public' | 'pending' | 'rejected' | 'blocked' {
   if (row.deactivated_at) return 'blocked'
   if (isDemoProfile(row)) return 'public'
   const pay = String(row.payment_status || '').trim().toLowerCase()
   if (pay === 'pending') return 'pending'
-  if (row.is_active === false || pay === 'unpaid' || pay === 'failed' || pay === 'rejected') return 'blocked'
+  if (pay === 'failed' || pay === 'rejected' || (pay === 'unpaid' && Boolean(row.payment_note))) {
+    return 'rejected'
+  }
+  if (row.is_active === false || pay === 'unpaid') return 'blocked'
   return 'public'
 }
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tapvinci.vercel.app').replace(/\/+$/, '')
+
+function buildMessengerFastLaneUrl(username: string): string {
+  const base = (process.env.NEXT_PUBLIC_MESSENGER_LINK || 'https://m.me/tapvinci').trim()
+  const prefill = `Hi TapVinci, I just paid for ${username}, please check my proof fast!`
+  try {
+    const parsed = new URL(base)
+    parsed.searchParams.set('text', prefill)
+    return parsed.toString()
+  } catch {
+    const sep = base.includes('?') ? '&' : '?'
+    return `${base}${sep}text=${encodeURIComponent(prefill)}`
+  }
+}
 
 export async function generateMetadata({ params }: { params: { username: string } }): Promise<Metadata> {
   const p = await getRawProfile(params.username)
   if (!p) {
     return {
       title: 'Profile Not Found — TapVinci',
-      description: 'This TapVinci digital business card profile could not be found.',
+      description: 'This TapVinci profile does not exist yet.',
       robots: { index: false, follow: false },
     }
   }
   const state = getProfilePublicState(p)
   if (state === 'pending') {
     return {
-      title: 'Pending Verification — TapVinci',
-      description: 'This TapVinci profile is currently pending verification.',
+      title: 'Your TapVinci is being reviewed — TapVinci',
+      description: 'We got your payment. We are checking your receipt.',
+      robots: { index: false, follow: false },
+    }
+  }
+  if (state === 'rejected') {
+    return {
+      title: 'Payment Not Approved — TapVinci',
+      description: 'This TapVinci profile is not available right now.',
       robots: { index: false, follow: false },
     }
   }
@@ -390,42 +414,8 @@ export default async function UserPage({ params }: { params: { username: string 
   const publicState = getProfilePublicState(profile)
   if (publicState === 'blocked') notFound()
 
-  if (publicState === 'pending') {
-    return (
-      <main className="min-h-screen bg-[#050505] text-white flex items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-3xl border border-[#2A2A2A] bg-[#121214] p-8 text-center space-y-5 shadow-2xl">
-          <div className="flex justify-center">
-            <Image
-              src="/logo.png"
-              alt="TapVinci"
-              width={140}
-              height={36}
-              className="h-8 w-auto object-contain"
-              priority
-            />
-          </div>
-          <div className="w-12 h-12 mx-auto rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37] flex items-center justify-center">
-            <i className="fa-solid fa-hourglass-half" aria-hidden="true" />
-          </div>
-          <h1 className="text-xl font-bold text-white">Pending Verification</h1>
-          <p className="text-sm text-[#A1A1A1] leading-relaxed">
-            This profile is not yet active, payment pending verification.
-          </p>
-          <div className="pt-2">
-            <Link
-              href="/"
-              className="inline-flex h-10 px-5 items-center justify-center rounded-full border border-[#D4AF37]/45 text-xs font-bold text-[#D4AF37] hover:bg-[#D4AF37] hover:text-black transition"
-            >
-              Back to TapVinci
-            </Link>
-          </div>
-        </div>
-      </main>
-    )
-  }
-
-  // Server-side ownership check so the public profile can show owner-only
-  // controls (e.g. Reset views) as soon as the page renders.
+  // Server-side ownership check so public, pending, and rejected views know
+  // whether the signed-in visitor owns this profile.
   let isOwner = false
   try {
     const supabaseServer = createClient()
@@ -439,8 +429,141 @@ export default async function UserPage({ params }: { params: { username: string 
       isOwner = isProfileOwner(user.id, profile, user.email)
     }
   } catch {
-    // A failed session read must never break the public profile.
+    // A failed session read must never break the profile page.
     isOwner = false
+  }
+
+  const handle = String(profile.username || params.username).trim().toLowerCase()
+  const messengerHref = buildMessengerFastLaneUrl(handle)
+
+  if (publicState === 'pending') {
+    return (
+      <main className="min-h-screen bg-[#050505] text-white flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-3xl border border-[#2A2A2A] bg-[#121214] p-8 text-center space-y-6 shadow-2xl">
+          <div className="flex justify-center">
+            <Image
+              src="/logo.png"
+              alt="TapVinci"
+              width={150}
+              height={38}
+              className="h-8 w-auto object-contain"
+              priority
+            />
+          </div>
+
+          <div className="w-12 h-12 mx-auto rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37] flex items-center justify-center">
+            <i className="fa-solid fa-hourglass-half" aria-hidden="true" />
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="text-xl font-bold text-white">
+              Your TapVinci is being reviewed
+            </h1>
+            <p className="text-sm text-[#A1A1A1] leading-relaxed">
+              We got your payment. We are checking your receipt.
+            </p>
+          </div>
+
+          {/* 3-step verification progress */}
+          <ol className="rounded-2xl border border-[#2A2A2A] bg-[#0A0A0C] p-4 space-y-3 text-left">
+            <li className="flex items-center gap-3 text-xs font-semibold text-white">
+              <span className="w-6 h-6 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/50 text-[#D4AF37] flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-check text-[10px]" aria-hidden="true" />
+              </span>
+              <span>Payment Received</span>
+            </li>
+            <li className="flex items-center gap-3 text-xs font-semibold text-[#D4AF37]">
+              <span className="w-6 h-6 rounded-full bg-[#D4AF37] text-black flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-magnifying-glass text-[10px]" aria-hidden="true" />
+              </span>
+              <span>Under Review</span>
+            </li>
+            <li className="flex items-center gap-3 text-xs font-medium text-[#71717A]">
+              <span className="w-6 h-6 rounded-full border border-[#2A2A2A] bg-[#121214] text-[#71717A] flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-bolt text-[10px]" aria-hidden="true" />
+              </span>
+              <span>Your Card Goes Live</span>
+            </li>
+          </ol>
+
+          <div className="space-y-2.5 pt-1">
+            <Link
+              href="/dashboard"
+              className="w-full inline-flex h-11 px-5 items-center justify-center rounded-full bg-[#D4AF37] text-xs font-bold text-black hover:bg-[#E8C766] transition"
+            >
+              Go to My Dashboard
+            </Link>
+            <a
+              href={messengerHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex h-11 px-5 items-center justify-center gap-2 rounded-full border border-[#D4AF37]/45 bg-transparent text-xs font-bold text-[#D4AF37] hover:bg-[#D4AF37]/10 transition"
+            >
+              <i className="fa-brands fa-facebook-messenger text-sm" aria-hidden="true" />
+              Need it faster? Message us on Messenger
+            </a>
+          </div>
+        </div>
+      </main>
+    )
+  }
+
+  if (publicState === 'rejected') {
+    const ownerReason =
+      String(profile.payment_note || '').trim() ||
+      'Payment proof could not be verified. Please check your reference and resend.'
+
+    return (
+      <main className="min-h-screen bg-[#050505] text-white flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-3xl border border-[#2A2A2A] bg-[#121214] p-8 text-center space-y-6 shadow-2xl">
+          <div className="flex justify-center">
+            <Image
+              src="/logo.png"
+              alt="TapVinci"
+              width={150}
+              height={38}
+              className="h-8 w-auto object-contain"
+              priority
+            />
+          </div>
+
+          <div className="w-12 h-12 mx-auto rounded-full bg-red-500/15 border border-red-500/40 text-red-400 flex items-center justify-center">
+            <i className="fa-solid fa-circle-exclamation" aria-hidden="true" />
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="text-xl font-bold text-white">Payment Not Approved</h1>
+            {isOwner ? (
+              <p className="text-sm text-[#FCA5A5] leading-relaxed rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3">
+                Reason: {ownerReason}
+              </p>
+            ) : (
+              <p className="text-sm text-[#A1A1A1] leading-relaxed">
+                This profile is not available right now.
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2.5 pt-1">
+            <Link
+              href="/dashboard"
+              className="w-full inline-flex h-11 px-5 items-center justify-center rounded-full bg-[#D4AF37] text-xs font-bold text-black hover:bg-[#E8C766] transition"
+            >
+              Fix Payment in Dashboard
+            </Link>
+            <a
+              href={messengerHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex h-11 px-5 items-center justify-center gap-2 rounded-full border border-[#D4AF37]/45 bg-transparent text-xs font-bold text-[#D4AF37] hover:bg-[#D4AF37]/10 transition"
+            >
+              <i className="fa-brands fa-facebook-messenger text-sm" aria-hidden="true" />
+              Need it faster? Message us on Messenger
+            </a>
+          </div>
+        </div>
+      </main>
+    )
   }
 
   const safeProfile = sanitizePublicProfile(profile, isOwner)

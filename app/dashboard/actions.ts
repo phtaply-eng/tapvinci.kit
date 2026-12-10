@@ -492,7 +492,10 @@ export async function submitDashboardPaymentAction(input: {
     }
   }
 
-  void sendAdminProfileNotification({ username: fixedUsername, type: 'updated' }).catch(() => {})
+  void sendAdminProfileNotification({
+    username: fixedUsername,
+    type: paymentPatch.payment_status === 'pending' ? 'payment' : 'updated',
+  }).catch(() => {})
 
   return { ok: true, profile: saved as Record<string, any> }
 }
@@ -676,7 +679,10 @@ export async function submitCompleteProfileOrderAction(input: {
     }
   }
 
-  void sendAdminProfileNotification({ username: fixedUsername, type: 'updated' }).catch(() => {})
+  void sendAdminProfileNotification({
+    username: fixedUsername,
+    type: combinedPayload.payment_status === 'pending' ? 'payment' : 'updated',
+  }).catch(() => {})
 
   return { ok: true, profile: saved as Record<string, any> }
 }
