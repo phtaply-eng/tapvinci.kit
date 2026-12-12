@@ -147,12 +147,12 @@ function Shell({ children }: { children: ReactNode }) {
         <header style={{ padding: '28px 24px 4px', textAlign: 'center' }}>
           <Link href="/" style={{ display: 'inline-block' }}>
             <Image
-              src="/tapvinci-logo.png"
+              src="/logo.png"
               alt="TapVinci"
               width={140}
               height={38}
               priority
-              style={{ width: 'auto', height: '34px', objectFit: 'contain' }}
+              style={{ width: 'auto', height: '34px', objectFit: 'contain', margin: '0 auto' }}
             />
           </Link>
           <p style={{ margin: '10px 0 0', color: '#6f6a5f', fontSize: '9px', letterSpacing: '0.26em', textTransform: 'uppercase' }}>
