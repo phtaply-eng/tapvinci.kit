@@ -13,6 +13,7 @@ export const DEFAULT_SOCIALS: Record<string, string> = {
   youtube: '',
   whatsapp: '',
   twitter: '',
+  threads: '',
   snapchat: '',
   website: '',
 }
@@ -26,6 +27,7 @@ export const DEFAULT_VISIBLE: Record<string, boolean> = {
   youtube: true,
   whatsapp: true,
   twitter: true,
+  threads: true,
   snapchat: true,
   website: true,
   google_maps: true,
@@ -47,6 +49,7 @@ export const SOCIALS_CONFIG = [
   { key: 'youtube', label: 'YouTube', icon: 'fa-brands fa-youtube', color: 'text-red-400', placeholder: 'https://youtube.com/@...' },
   { key: 'whatsapp', label: 'WhatsApp', icon: 'fa-brands fa-whatsapp', color: 'text-green-400', placeholder: 'https://wa.me/639...' },
   { key: 'twitter', label: 'X (Twitter)', icon: 'fa-brands fa-x-twitter', color: 'text-white', placeholder: 'https://x.com/...' },
+  { key: 'threads', label: 'Threads', icon: 'fa-brands fa-threads', color: 'text-white', placeholder: 'https://www.threads.net/@...' },
   { key: 'snapchat', label: 'Snapchat', icon: 'fa-brands fa-snapchat', color: 'text-yellow-300', placeholder: 'https://snapchat.com/add/...' },
   { key: 'website', label: 'Website', icon: 'fa-solid fa-globe', color: 'text-zinc-400', placeholder: 'https://yourwebsite.com' },
 ]

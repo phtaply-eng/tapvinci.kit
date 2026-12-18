@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 
 const ASSISTIVE_SIZE = 52
 const ASSISTIVE_MARGIN = 12
+const HOLD_DURATION_MS = 420
 
 function clampAssistivePos(x: number, y: number) {
   if (typeof window === 'undefined') return { x, y }
@@ -32,9 +33,9 @@ export type FloatingAssistiveButtonProps = {
 
 /**
  * Draggable iPhone AssistiveTouch-style floating circular action button.
- * Can be dragged anywhere within the viewport via touch or mouse while
- * ignoring click activation immediately after a drag gesture.
- * Once pressed (or while active), reveals a compact Hide pill to dismiss it.
+ * - Quick single tap/click: toggles playback (`onActivate`).
+ * - Press and hold (without dragging): reveals the compact Hide pill without triggering playback.
+ * - Drag: moves anywhere within viewport and ignores click release.
  */
 export default function FloatingAssistiveButton({
   storageKey,
@@ -66,7 +67,7 @@ export default function FloatingAssistiveButton({
     return clampAssistivePos(defaultX, window.innerHeight - ASSISTIVE_SIZE - 24)
   })
   const [isDragging, setIsDragging] = useState(false)
-  const [hasPressed, setHasPressed] = useState(false)
+  const [showHidePill, setShowHidePill] = useState(false)
   const [isHidden, setIsHidden] = useState(false)
 
   const posRef = useRef(pos)
@@ -78,15 +79,27 @@ export default function FloatingAssistiveButton({
     startX: number
     startY: number
     moved: boolean
+    held: boolean
   } | null>(null)
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const suppressClickRef = useRef(false)
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      clearTimeout(holdTimerRef.current)
+      holdTimerRef.current = null
+    }
+  }
 
   useEffect(() => {
     const onResize = () => {
       setPos((prev) => clampAssistivePos(prev.x, prev.y))
     }
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      clearHoldTimer()
+    }
   }, [])
 
   useEffect(() => {
@@ -97,6 +110,7 @@ export default function FloatingAssistiveButton({
       const dy = e.clientY - drag.startClientY
       if (!drag.moved && Math.hypot(dx, dy) > 5) {
         drag.moved = true
+        clearHoldTimer()
         setIsDragging(true)
       }
       if (drag.moved) {
@@ -107,13 +121,16 @@ export default function FloatingAssistiveButton({
     const onPointerEnd = (e: PointerEvent) => {
       const drag = dragStateRef.current
       if (!drag || e.pointerId !== drag.pointerId) return
+      clearHoldTimer()
       dragStateRef.current = null
       setIsDragging(false)
-      if (drag.moved) {
+      if (drag.moved || drag.held) {
         suppressClickRef.current = true
         setTimeout(() => {
           suppressClickRef.current = false
-        }, 120)
+        }, 180)
+      }
+      if (drag.moved) {
         try {
           window.sessionStorage.setItem(storageKey, JSON.stringify(posRef.current))
         } catch {}
@@ -134,14 +151,24 @@ export default function FloatingAssistiveButton({
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return
-    dragStateRef.current = {
+    suppressClickRef.current = false
+    clearHoldTimer()
+    const dragEntry = {
       pointerId: e.pointerId,
       startClientX: e.clientX,
       startClientY: e.clientY,
       startX: posRef.current.x,
       startY: posRef.current.y,
       moved: false,
+      held: false,
     }
+    dragStateRef.current = dragEntry
+    holdTimerRef.current = setTimeout(() => {
+      if (dragStateRef.current !== dragEntry || dragEntry.moved) return
+      dragEntry.held = true
+      suppressClickRef.current = true
+      setShowHidePill(true)
+    }, HOLD_DURATION_MS)
   }
 
   const handleClick = () => {
@@ -149,11 +176,9 @@ export default function FloatingAssistiveButton({
       suppressClickRef.current = false
       return
     }
-    setHasPressed(true)
     onActivate()
   }
 
-  const showHidePill = hasPressed || isActive
   const placeHideLeft =
     typeof window !== 'undefined' && pos.x + ASSISTIVE_SIZE / 2 > window.innerWidth / 2
 
@@ -175,8 +200,9 @@ export default function FloatingAssistiveButton({
         type="button"
         onPointerDown={handlePointerDown}
         onClick={handleClick}
+        onContextMenu={(e) => e.preventDefault()}
         aria-label={ariaLabel}
-        title={`${title} (drag to move)`}
+        title={`${title} (click to play, hold to hide, drag to move)`}
         style={{
           width: `${ASSISTIVE_SIZE}px`,
           height: `${ASSISTIVE_SIZE}px`,

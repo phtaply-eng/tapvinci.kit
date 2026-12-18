@@ -1,4 +1,4 @@
-export type SocialKey = 'facebook'|'instagram'|'tiktok'|'messenger'|'linkedin'|'youtube'|'whatsapp'|'website'|'twitter'|'snapchat'
+export type SocialKey = 'facebook'|'instagram'|'tiktok'|'messenger'|'linkedin'|'youtube'|'whatsapp'|'website'|'twitter'|'threads'|'snapchat'
 export type GalleryItem = { src: string; alt?: string }
 
 export type Profile = {
