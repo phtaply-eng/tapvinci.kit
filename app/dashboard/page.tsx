@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase-server'
 import { ensureUserProfileExists } from '@/lib/ensure-profile'
 import { findLinkedPhysicalCard } from '@/lib/claim-card'
+import { pickPrimaryOwnedProfile } from '@/lib/profile-ownership'
 import type { PlanTier } from '@/components/PaymentModal'
 import DashboardClient from './DashboardClient'
 
@@ -73,9 +74,11 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           .from('profiles')
           .select('id, is_admin, role')
           .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
-          .limit(1)
-        const myRow = myRows?.[0]
-        if (myRow?.is_admin === true || String(myRow?.role || '').toLowerCase() === 'admin') {
+          .limit(20)
+        const isAdminUser = (myRows || []).some(
+          (row) => row?.is_admin === true || String(row?.role || '').toLowerCase() === 'admin'
+        )
+        if (isAdminUser) {
           resolvedProfile = targetRow as Record<string, any>
         }
       }
@@ -87,10 +90,15 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       .from('profiles')
       .select('*')
       .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
-      .limit(1)
+      .order('created_at', { ascending: true })
+      .limit(20)
 
-    if (ownedRows && ownedRows.length > 0) {
-      resolvedProfile = ownedRows[0] as Record<string, any>
+    const primaryProfile = pickPrimaryOwnedProfile(
+      (ownedRows as Record<string, any>[] | null) || null,
+      user.id
+    )
+    if (primaryProfile) {
+      resolvedProfile = primaryProfile
     } else if (linkedCard?.profileId) {
       const { data: byCardProfile } = await supabase
         .from('profiles')

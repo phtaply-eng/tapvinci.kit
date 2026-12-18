@@ -12,6 +12,8 @@ export const DEFAULT_SOCIALS: Record<string, string> = {
   linkedin: '',
   youtube: '',
   whatsapp: '',
+  twitter: '',
+  snapchat: '',
   website: '',
 }
 
@@ -23,6 +25,8 @@ export const DEFAULT_VISIBLE: Record<string, boolean> = {
   linkedin: true,
   youtube: true,
   whatsapp: true,
+  twitter: true,
+  snapchat: true,
   website: true,
   google_maps: true,
   call: true,
@@ -42,6 +46,8 @@ export const SOCIALS_CONFIG = [
   { key: 'linkedin', label: 'LinkedIn', icon: 'fa-brands fa-linkedin-in', color: 'text-blue-300', placeholder: 'https://linkedin.com/in/...' },
   { key: 'youtube', label: 'YouTube', icon: 'fa-brands fa-youtube', color: 'text-red-400', placeholder: 'https://youtube.com/@...' },
   { key: 'whatsapp', label: 'WhatsApp', icon: 'fa-brands fa-whatsapp', color: 'text-green-400', placeholder: 'https://wa.me/639...' },
+  { key: 'twitter', label: 'X (Twitter)', icon: 'fa-brands fa-x-twitter', color: 'text-white', placeholder: 'https://x.com/...' },
+  { key: 'snapchat', label: 'Snapchat', icon: 'fa-brands fa-snapchat', color: 'text-yellow-300', placeholder: 'https://snapchat.com/add/...' },
   { key: 'website', label: 'Website', icon: 'fa-solid fa-globe', color: 'text-zinc-400', placeholder: 'https://yourwebsite.com' },
 ]
 

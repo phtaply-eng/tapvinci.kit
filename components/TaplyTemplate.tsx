@@ -287,8 +287,11 @@ export default function TaplyTemplate({
   if (isVisible('linkedin')) socialButtons.push({ id: 'linkedin', href: socials.linkedin, icon: 'fa-linkedin-in', label: 'LinkedIn' })
   if (isVisible('youtube')) socialButtons.push({ id: 'youtube', href: socials.youtube, icon: 'fa-youtube', label: 'YouTube' })
   if (isVisible('whatsapp')) socialButtons.push({ id: 'whatsapp', href: socials.whatsapp, icon: 'fa-whatsapp', label: 'WhatsApp' })
+  if (isVisible('twitter') || (socialsVisible.twitter !== false && isVisible('x'))) {
+    socialButtons.push({ id: 'twitter', href: socials.twitter || socials.x, icon: 'fa-x-twitter', label: 'X (Twitter)' })
+  }
+  if (isVisible('snapchat')) socialButtons.push({ id: 'snapchat', href: socials.snapchat, icon: 'fa-snapchat', label: 'Snapchat' })
   if (isVisible('website')) socialButtons.push({ id: 'website', href: socials.website, icon: 'fa-globe', label: 'Website' })
-  if (isVisible('twitter') || isVisible('x')) socialButtons.push({ id: 'twitter', href: socials.twitter || socials.x, icon: 'fa-x-twitter', label: 'X / Twitter' })
 
   const gcashQR = (localProfile as any).gcash_qr_url || (localProfile as any).gcash_qr
   const mayaQR = (localProfile as any).maya_qr_url || (localProfile as any).maya_qr
@@ -510,6 +513,7 @@ export default function TaplyTemplate({
             else if (s.id === 'youtube') bgStyle = { background: '#FF0000' }
             else if (s.id === 'whatsapp') bgStyle = { background: '#25D366' }
             else if (s.id === 'twitter') bgStyle = { background: '#000000', border: '1px solid #333' }
+            else if (s.id === 'snapchat') bgStyle = { background: '#FFFC00', color: '#000000' }
             else if (s.id === 'website') bgStyle = { background: '#3f3f46' }
 
             const iconClass = s.id === 'website' ? 'fa-solid' : 'fa-brands'

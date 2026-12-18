@@ -41,3 +41,18 @@ export function isProfileOwner(
   const profileEmail = normalizeEmail(profile.email)
   return email !== '' && profileEmail !== '' && email === profileEmail
 }
+
+export function pickPrimaryOwnedProfile<
+  T extends { id?: string | null; username?: string | null; is_admin?: boolean | null }
+>(rows: T[] | null | undefined, userId: string): T | null {
+  if (!rows || rows.length === 0) return null
+  const tapvinciRow = rows.find(
+    (row) => String(row?.username || '').trim().toLowerCase() === 'tapvinci'
+  )
+  if (tapvinciRow) return tapvinciRow
+  const adminRow = rows.find((row) => row?.is_admin === true)
+  if (adminRow) return adminRow
+  const directIdRow = rows.find((row) => String(row?.id || '') === userId)
+  if (directIdRow) return directIdRow
+  return rows[0] ?? null
+}

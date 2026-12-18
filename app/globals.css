@@ -134,6 +134,7 @@ body {
 .taply-social-btn[data-href="youtube"]   { background: #FF0000; }
 .taply-social-btn[data-href="whatsapp"]  { background: #25D366; }
 .taply-social-btn[data-href="twitter"]   { background: #000000; border: 1px solid #222; }
+.taply-social-btn[data-href="snapchat"]  { background: #FFFC00; color: #000000 !important; }
 .taply-social-btn[data-href="website"]   { background: #27272a; border: 1px solid #3f3f46; }
 
 .taply-carousel { position: relative; }

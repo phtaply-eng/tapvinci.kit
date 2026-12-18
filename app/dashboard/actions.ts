@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from 'crypto'
 import { createClient } from '@/lib/supabase-server'
 import { isDemoProfile } from '@/lib/admin-helpers'
 import { findLinkedPhysicalCard } from '@/lib/claim-card'
+import { pickPrimaryOwnedProfile } from '@/lib/profile-ownership'
 import { sendAdminProfileNotification } from '@/lib/admin-notifications'
 
 export type SupabaseErrorInfo = {
@@ -157,9 +158,11 @@ export async function saveDashboardProfileAction(input: {
           .from('profiles')
           .select('id, is_admin, role')
           .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
-          .limit(1)
-        const myRow = myAdminRows?.[0]
-        if (myRow?.is_admin === true || String(myRow?.role || '').toLowerCase() === 'admin') {
+          .limit(20)
+        const isAdminUser = (myAdminRows || []).some(
+          (row) => row?.is_admin === true || String(row?.role || '').toLowerCase() === 'admin'
+        )
+        if (isAdminUser) {
           existingRow = candidate as Record<string, any>
         }
       }
@@ -171,10 +174,12 @@ export async function saveDashboardProfileAction(input: {
       .from('profiles')
       .select('*')
       .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
-      .limit(1)
-    if (ownedRows && ownedRows.length > 0) {
-      existingRow = ownedRows[0] as Record<string, any>
-    }
+      .order('created_at', { ascending: true })
+      .limit(20)
+    existingRow = pickPrimaryOwnedProfile(
+      (ownedRows as Record<string, any>[] | null) || null,
+      user.id
+    )
   }
 
   const targetProfileId = existingRow ? String(existingRow.id) : ''
@@ -468,10 +473,14 @@ export async function submitDashboardPaymentAction(input: {
   } else {
     const { data: ownedRows } = await supabase
       .from('profiles')
-      .select('id, card_code, paid_at')
+      .select('id, username, is_admin, card_code, paid_at')
       .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
-      .limit(1)
-    existingRow = (ownedRows?.[0] as Record<string, any> | undefined) || null
+      .order('created_at', { ascending: true })
+      .limit(20)
+    existingRow = pickPrimaryOwnedProfile(
+      (ownedRows as Record<string, any>[] | null) || null,
+      user.id
+    )
     targetId = String(existingRow?.id || user.id)
   }
 
@@ -633,12 +642,23 @@ export async function submitCompleteProfileOrderAction(input: {
 
   const { data: existingRows } = await supabase
     .from('profiles')
-    .select('id, owner_id, card_code, paid_at')
+    .select('id, owner_id, username, is_admin, card_code, paid_at')
     .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
-    .limit(1)
-  const existingRow = existingRows?.[0] as
-    | { id: string; owner_id?: string | null; card_code?: string | null; paid_at?: string | null }
-    | undefined
+    .order('created_at', { ascending: true })
+    .limit(20)
+  const existingRow = pickPrimaryOwnedProfile(
+    (existingRows as
+      | {
+          id: string
+          owner_id?: string | null
+          username?: string | null
+          is_admin?: boolean | null
+          card_code?: string | null
+          paid_at?: string | null
+        }[]
+      | null) || null,
+    user.id
+  )
 
   const cardCheck = await findLinkedPhysicalCard({
     supabase,
