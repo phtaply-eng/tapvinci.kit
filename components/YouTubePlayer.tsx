@@ -395,10 +395,16 @@ function YouTubePlayerCard({
                     ? 'Pause YouTube song'
                     : `Play ${displayTitle} on YouTube`
               }
-              className={`${playClass} grid shrink-0 place-items-center rounded-full text-white transition-transform duration-200 hover:scale-105 active:scale-95`}
+              className={`${playClass} inline-flex shrink-0 items-center justify-center rounded-full p-0 leading-none text-white transition-transform duration-200 hover:scale-105 active:scale-95`}
               style={{ background: YOUTUBE_RED, boxShadow: '0 6px 18px rgba(255, 0, 0, 0.45)' }}
             >
-              {embedBlocked ? <ExternalIcon className="h-3.5 w-3.5" /> : isPlaying ? <PauseIcon /> : <PlayIcon />}
+              {embedBlocked ? (
+                <ExternalIcon className="block h-3.5 w-3.5" />
+              ) : isPlaying ? (
+                <PauseIcon className="block h-4 w-4" />
+              ) : (
+                <PlayIcon className="block h-4 w-4" />
+              )}
             </button>
           </div>
 
@@ -446,71 +452,189 @@ function YouTubePlayerCard({
         />
       )}
 
-      {/* Synced floating mini Play/Pause/Sound pill on public profile */}
+      {/* Draggable iPhone AssistiveTouch-style floating YouTube button (button only) */}
       {showFloatingPill &&
         mounted &&
         createPortal(
-          <div
-            className="fixed bottom-5 left-4 z-[45] flex max-w-[236px] items-center gap-2 rounded-full border bg-[#121214]/90 px-2.5 py-1.5 text-white shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-all"
-            style={{ borderColor: `${accentColor}4D` }}
-            role="region"
-            aria-label="Profile song mini player"
-          >
-            <button
-              type="button"
-              onClick={handleTogglePlay}
-              aria-label={
-                embedBlocked
-                  ? `Open ${displayTitle} on YouTube`
-                  : isPlaying
-                    ? 'Pause song'
-                    : 'Play song'
-              }
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-white transition-transform hover:scale-105 active:scale-95"
-              style={{ background: YOUTUBE_RED, boxShadow: '0 4px 12px rgba(255, 0, 0, 0.4)' }}
-            >
-              {embedBlocked ? (
-                <ExternalIcon className="h-3 w-3" />
-              ) : isPlaying ? (
-                <PauseIcon className="h-3.5 w-3.5" />
-              ) : (
-                <PlayIcon className="h-3.5 w-3.5 translate-x-[0.5px]" />
-              )}
-            </button>
-
-            <div className="min-w-0 flex-1 pr-1">
-              <div className="flex items-center gap-1.5">
-                {isPlaying && !isMuted && (
-                  <span className="inline-flex items-end gap-[2px] h-2.5 shrink-0" aria-hidden="true">
-                    <span className="w-[2px] h-2 animate-pulse rounded-full" style={{ background: YOUTUBE_RED }} />
-                    <span className="w-[2px] h-2.5 animate-pulse rounded-full [animation-delay:150ms]" style={{ background: YOUTUBE_RED }} />
-                    <span className="w-[2px] h-1.5 animate-pulse rounded-full [animation-delay:300ms]" style={{ background: YOUTUBE_RED }} />
-                  </span>
-                )}
-                <p className="truncate text-[11px] font-semibold leading-tight text-white" title={displayTitle}>
-                  {displayTitle}
-                </p>
-              </div>
-              <p className="truncate text-[9px] text-zinc-400">
-                {embedBlocked ? 'Open on YouTube' : isPlaying ? (isMuted ? 'Muted' : 'Playing') : 'Tap to play'}
-              </p>
-            </div>
-
-            {iframeActivated && !embedBlocked && (
-              <button
-                type="button"
-                onClick={handleToggleMute}
-                aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-                title={isMuted ? 'Unmute' : 'Mute'}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-zinc-300 transition hover:bg-white/10 hover:text-white"
-              >
-                {isMuted ? <MutedIcon className="h-3.5 w-3.5" /> : <VolumeIcon className="h-3.5 w-3.5" />}
-              </button>
-            )}
-          </div>,
+          <FloatingAssistiveButton
+            displayTitle={displayTitle}
+            embedBlocked={embedBlocked}
+            isPlaying={isPlaying}
+            onTogglePlay={handleTogglePlay}
+          />,
           document.body
         )}
     </>
+  )
+}
+
+const ASSISTIVE_SIZE = 52
+const ASSISTIVE_MARGIN = 12
+const ASSISTIVE_STORAGE_KEY = 'tapvinci_yt_assistive_pos'
+
+function clampAssistivePos(x: number, y: number) {
+  if (typeof window === 'undefined') return { x, y }
+  const maxX = Math.max(ASSISTIVE_MARGIN, window.innerWidth - ASSISTIVE_SIZE - ASSISTIVE_MARGIN)
+  const maxY = Math.max(ASSISTIVE_MARGIN, window.innerHeight - ASSISTIVE_SIZE - ASSISTIVE_MARGIN)
+  return {
+    x: Math.min(Math.max(ASSISTIVE_MARGIN, x), maxX),
+    y: Math.min(Math.max(ASSISTIVE_MARGIN, y), maxY),
+  }
+}
+
+function FloatingAssistiveButton({
+  displayTitle,
+  embedBlocked,
+  isPlaying,
+  onTogglePlay,
+}: {
+  displayTitle: string
+  embedBlocked: boolean
+  isPlaying: boolean
+  onTogglePlay: () => void
+}) {
+  const [pos, setPos] = useState<{ x: number; y: number }>(() => {
+    if (typeof window === 'undefined') return { x: 16, y: 500 }
+    try {
+      const saved = window.sessionStorage.getItem(ASSISTIVE_STORAGE_KEY)
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
+          return clampAssistivePos(parsed.x, parsed.y)
+        }
+      }
+    } catch {}
+    return clampAssistivePos(16, window.innerHeight - ASSISTIVE_SIZE - 24)
+  })
+  const [isDragging, setIsDragging] = useState(false)
+
+  const posRef = useRef(pos)
+  posRef.current = pos
+  const dragStateRef = useRef<{
+    pointerId: number
+    startClientX: number
+    startClientY: number
+    startX: number
+    startY: number
+    moved: boolean
+  } | null>(null)
+  const suppressClickRef = useRef(false)
+
+  useEffect(() => {
+    const onResize = () => {
+      setPos((prev) => clampAssistivePos(prev.x, prev.y))
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = dragStateRef.current
+      if (!drag || e.pointerId !== drag.pointerId) return
+      const dx = e.clientX - drag.startClientX
+      const dy = e.clientY - drag.startClientY
+      if (!drag.moved && Math.hypot(dx, dy) > 5) {
+        drag.moved = true
+        setIsDragging(true)
+      }
+      if (drag.moved) {
+        setPos(clampAssistivePos(drag.startX + dx, drag.startY + dy))
+      }
+    }
+
+    const onPointerEnd = (e: PointerEvent) => {
+      const drag = dragStateRef.current
+      if (!drag || e.pointerId !== drag.pointerId) return
+      dragStateRef.current = null
+      setIsDragging(false)
+      if (drag.moved) {
+        suppressClickRef.current = true
+        setTimeout(() => {
+          suppressClickRef.current = false
+        }, 120)
+        try {
+          window.sessionStorage.setItem(ASSISTIVE_STORAGE_KEY, JSON.stringify(posRef.current))
+        } catch {}
+      }
+    }
+
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerEnd)
+    window.addEventListener('pointercancel', onPointerEnd)
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerEnd)
+      window.removeEventListener('pointercancel', onPointerEnd)
+    }
+  }, [])
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: posRef.current.x,
+      startY: posRef.current.y,
+      moved: false,
+    }
+  }
+
+  const handleClick = () => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false
+      return
+    }
+    onTogglePlay()
+  }
+
+  const label = embedBlocked
+    ? `Open ${displayTitle} on YouTube`
+    : isPlaying
+      ? `Pause ${displayTitle}`
+      : `Play ${displayTitle}`
+
+  return (
+    <button
+      type="button"
+      onPointerDown={handlePointerDown}
+      onClick={handleClick}
+      aria-label={label}
+      title={`${displayTitle} (drag to move)`}
+      style={{
+        position: 'fixed',
+        left: 0,
+        top: 0,
+        width: `${ASSISTIVE_SIZE}px`,
+        height: `${ASSISTIVE_SIZE}px`,
+        transform: `translate3d(${pos.x}px, ${pos.y}px, 0) scale(${isDragging ? 1.07 : 1})`,
+        touchAction: 'none',
+        zIndex: 55,
+        transition: isDragging ? 'none' : 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+      }}
+      className={`inline-flex items-center justify-center rounded-full border p-0 leading-none select-none cursor-grab active:cursor-grabbing bg-[#121214]/88 backdrop-blur-xl shadow-[0_10px_28px_rgba(0,0,0,0.68)] ${
+        isPlaying ? 'border-[#FF0000]/65' : 'border-white/20 hover:border-white/35'
+      }`}
+    >
+      <span
+        className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-full text-white"
+        style={{
+          background: YOUTUBE_RED,
+          boxShadow: isPlaying
+            ? '0 0 18px rgba(255, 0, 0, 0.6)'
+            : '0 4px 12px rgba(255, 0, 0, 0.42)',
+        }}
+      >
+        {embedBlocked ? (
+          <ExternalIcon className="block h-4 w-4" />
+        ) : isPlaying ? (
+          <PauseIcon className="block h-4 w-4" />
+        ) : (
+          <PlayIcon className="block h-4 w-4" />
+        )}
+      </span>
+    </button>
   )
 }
 
@@ -531,10 +655,10 @@ class YouTubeBoundary extends Component<{ children: ReactNode }, { hasError: boo
   }
 }
 
-function PlayIcon({ className = 'h-4 w-4 translate-x-[1px]' }: { className?: string }) {
+function PlayIcon({ className = 'block h-4 w-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-      <path d="M8 5.14v13.72c0 .78.84 1.26 1.5.86l10.02-6.86a1 1 0 0 0 0-1.72L9.5 4.28A1 1 0 0 0 8 5.14Z" />
+      <path d="M8.5 5.65a.75.75 0 0 1 1.14-.64l10.1 6.35a.75.75 0 0 1 0 1.28l-10.1 6.35a.75.75 0 0 1-1.14-.64V5.65Z" />
     </svg>
   )
 }
