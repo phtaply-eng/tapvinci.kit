@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import FloatingAssistiveButton from '@/components/FloatingAssistiveButton'
 import { extractYouTubeVideoId } from '@/lib/profile-config'
 
 type ParsedYouTube = { videoId: string; url: string }
@@ -457,184 +458,34 @@ function YouTubePlayerCard({
         mounted &&
         createPortal(
           <FloatingAssistiveButton
-            displayTitle={displayTitle}
-            embedBlocked={embedBlocked}
-            isPlaying={isPlaying}
-            onTogglePlay={handleTogglePlay}
-          />,
+            storageKey="tapvinci_yt_assistive_pos"
+            defaultAnchor="bottom-left"
+            color={YOUTUBE_RED}
+            glowColor="0 4px 12px rgba(255, 0, 0, 0.42)"
+            activeGlowColor="0 0 18px rgba(255, 0, 0, 0.6)"
+            activeBorderColor="rgba(255, 0, 0, 0.65)"
+            isActive={isPlaying}
+            ariaLabel={
+              embedBlocked
+                ? `Open ${displayTitle} on YouTube`
+                : isPlaying
+                  ? `Pause ${displayTitle}`
+                  : `Play ${displayTitle}`
+            }
+            title={displayTitle}
+            onActivate={handleTogglePlay}
+          >
+            {embedBlocked ? (
+              <ExternalIcon className="block h-4 w-4" />
+            ) : isPlaying ? (
+              <PauseIcon className="block h-4 w-4" />
+            ) : (
+              <PlayIcon className="block h-4 w-4" />
+            )}
+          </FloatingAssistiveButton>,
           document.body
         )}
     </>
-  )
-}
-
-const ASSISTIVE_SIZE = 52
-const ASSISTIVE_MARGIN = 12
-const ASSISTIVE_STORAGE_KEY = 'tapvinci_yt_assistive_pos'
-
-function clampAssistivePos(x: number, y: number) {
-  if (typeof window === 'undefined') return { x, y }
-  const maxX = Math.max(ASSISTIVE_MARGIN, window.innerWidth - ASSISTIVE_SIZE - ASSISTIVE_MARGIN)
-  const maxY = Math.max(ASSISTIVE_MARGIN, window.innerHeight - ASSISTIVE_SIZE - ASSISTIVE_MARGIN)
-  return {
-    x: Math.min(Math.max(ASSISTIVE_MARGIN, x), maxX),
-    y: Math.min(Math.max(ASSISTIVE_MARGIN, y), maxY),
-  }
-}
-
-function FloatingAssistiveButton({
-  displayTitle,
-  embedBlocked,
-  isPlaying,
-  onTogglePlay,
-}: {
-  displayTitle: string
-  embedBlocked: boolean
-  isPlaying: boolean
-  onTogglePlay: () => void
-}) {
-  const [pos, setPos] = useState<{ x: number; y: number }>(() => {
-    if (typeof window === 'undefined') return { x: 16, y: 500 }
-    try {
-      const saved = window.sessionStorage.getItem(ASSISTIVE_STORAGE_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
-          return clampAssistivePos(parsed.x, parsed.y)
-        }
-      }
-    } catch {}
-    return clampAssistivePos(16, window.innerHeight - ASSISTIVE_SIZE - 24)
-  })
-  const [isDragging, setIsDragging] = useState(false)
-
-  const posRef = useRef(pos)
-  posRef.current = pos
-  const dragStateRef = useRef<{
-    pointerId: number
-    startClientX: number
-    startClientY: number
-    startX: number
-    startY: number
-    moved: boolean
-  } | null>(null)
-  const suppressClickRef = useRef(false)
-
-  useEffect(() => {
-    const onResize = () => {
-      setPos((prev) => clampAssistivePos(prev.x, prev.y))
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-
-  useEffect(() => {
-    const onPointerMove = (e: PointerEvent) => {
-      const drag = dragStateRef.current
-      if (!drag || e.pointerId !== drag.pointerId) return
-      const dx = e.clientX - drag.startClientX
-      const dy = e.clientY - drag.startClientY
-      if (!drag.moved && Math.hypot(dx, dy) > 5) {
-        drag.moved = true
-        setIsDragging(true)
-      }
-      if (drag.moved) {
-        setPos(clampAssistivePos(drag.startX + dx, drag.startY + dy))
-      }
-    }
-
-    const onPointerEnd = (e: PointerEvent) => {
-      const drag = dragStateRef.current
-      if (!drag || e.pointerId !== drag.pointerId) return
-      dragStateRef.current = null
-      setIsDragging(false)
-      if (drag.moved) {
-        suppressClickRef.current = true
-        setTimeout(() => {
-          suppressClickRef.current = false
-        }, 120)
-        try {
-          window.sessionStorage.setItem(ASSISTIVE_STORAGE_KEY, JSON.stringify(posRef.current))
-        } catch {}
-      }
-    }
-
-    window.addEventListener('pointermove', onPointerMove)
-    window.addEventListener('pointerup', onPointerEnd)
-    window.addEventListener('pointercancel', onPointerEnd)
-    return () => {
-      window.removeEventListener('pointermove', onPointerMove)
-      window.removeEventListener('pointerup', onPointerEnd)
-      window.removeEventListener('pointercancel', onPointerEnd)
-    }
-  }, [])
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return
-    dragStateRef.current = {
-      pointerId: e.pointerId,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startX: posRef.current.x,
-      startY: posRef.current.y,
-      moved: false,
-    }
-  }
-
-  const handleClick = () => {
-    if (suppressClickRef.current) {
-      suppressClickRef.current = false
-      return
-    }
-    onTogglePlay()
-  }
-
-  const label = embedBlocked
-    ? `Open ${displayTitle} on YouTube`
-    : isPlaying
-      ? `Pause ${displayTitle}`
-      : `Play ${displayTitle}`
-
-  return (
-    <button
-      type="button"
-      onPointerDown={handlePointerDown}
-      onClick={handleClick}
-      aria-label={label}
-      title={`${displayTitle} (drag to move)`}
-      style={{
-        position: 'fixed',
-        left: 0,
-        top: 0,
-        width: `${ASSISTIVE_SIZE}px`,
-        height: `${ASSISTIVE_SIZE}px`,
-        transform: `translate3d(${pos.x}px, ${pos.y}px, 0) scale(${isDragging ? 1.07 : 1})`,
-        touchAction: 'none',
-        zIndex: 55,
-        transition: isDragging ? 'none' : 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-      }}
-      className={`inline-flex items-center justify-center rounded-full border p-0 leading-none select-none cursor-grab active:cursor-grabbing bg-[#121214]/88 backdrop-blur-xl shadow-[0_10px_28px_rgba(0,0,0,0.68)] ${
-        isPlaying ? 'border-[#FF0000]/65' : 'border-white/20 hover:border-white/35'
-      }`}
-    >
-      <span
-        className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-full text-white"
-        style={{
-          background: YOUTUBE_RED,
-          boxShadow: isPlaying
-            ? '0 0 18px rgba(255, 0, 0, 0.6)'
-            : '0 4px 12px rgba(255, 0, 0, 0.42)',
-        }}
-      >
-        {embedBlocked ? (
-          <ExternalIcon className="block h-4 w-4" />
-        ) : isPlaying ? (
-          <PauseIcon className="block h-4 w-4" />
-        ) : (
-          <PlayIcon className="block h-4 w-4" />
-        )}
-      </span>
-    </button>
   )
 }
 

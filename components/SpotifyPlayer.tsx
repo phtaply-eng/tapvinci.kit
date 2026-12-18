@@ -1,6 +1,10 @@
 'use client'
 
 import { Component, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import FloatingAssistiveButton from '@/components/FloatingAssistiveButton'
+
+const SPOTIFY_GREEN = '#1DB954'
 
 /**
  * Spotify media card used on the public profile.
@@ -67,6 +71,7 @@ type SpotifyPlayerProps = {
   className?: string
   /** Smaller album art / padding, used inside compact card sections. */
   compact?: boolean
+  showFloatingPill?: boolean
 }
 
 export default function SpotifyPlayer({
@@ -74,6 +79,7 @@ export default function SpotifyPlayer({
   accentColor = '#D4AF37',
   className,
   compact = false,
+  showFloatingPill = false,
 }: SpotifyPlayerProps) {
   const parsed = useMemo(() => parseSpotifyUrl(spotifyUrl), [spotifyUrl])
 
@@ -87,6 +93,7 @@ export default function SpotifyPlayer({
         accentColor={accentColor || '#D4AF37'}
         className={className}
         compact={compact}
+        showFloatingPill={showFloatingPill}
       />
     </SpotifyBoundary>
   )
@@ -97,18 +104,25 @@ function SpotifyPlayerCard({
   accentColor,
   className,
   compact,
+  showFloatingPill,
 }: {
   parsed: ParsedSpotify
   accentColor: string
   className?: string
   compact: boolean
+  showFloatingPill: boolean
 }) {
+  const [mounted, setMounted] = useState(false)
   const [meta, setMeta] = useState<SpotifyOEmbed | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [artFailed, setArtFailed] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
 
   useEffect(() => {
     // Never fetch during SSR. This effect runs in the browser only.
@@ -221,11 +235,11 @@ function SpotifyPlayerCard({
       style={shellStyle}
       aria-label={`Spotify player for ${displayTitle}`}
     >
-      {/* Subtle themed glow */}
+      {/* Subtle Spotify-tinted glow */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
-        style={{ background: `radial-gradient(140px circle at 0% 0%, ${accentColor}1F, transparent 70%)` }}
+        style={{ background: `radial-gradient(140px circle at 0% 0%, ${SPOTIFY_GREEN}1F, transparent 70%)` }}
       />
 
       <div className={`relative flex items-center ${compact ? 'gap-2.5' : 'gap-3'}`}>
@@ -243,7 +257,7 @@ function SpotifyPlayerCard({
           />
         ) : (
           <div
-            className={`${artClass} grid shrink-0 place-items-center border border-white/10 bg-white/5 text-white/50`}
+            className={`${artClass} grid shrink-0 place-items-center border border-white/10 bg-white/5 text-[#1DB954]`}
             aria-hidden="true"
           >
             <SpotifyIcon className={compact ? 'h-5 w-5' : 'h-6 w-6'} />
@@ -255,10 +269,9 @@ function SpotifyPlayerCard({
           <p
             className={`spotify-label mb-0.5 flex items-center gap-1.5 font-bold uppercase tracking-[0.18em] ${
               compact ? 'text-[8px]' : 'text-[9px]'
-            }`}
-            style={{ color: accentColor }}
+            } text-[#1DB954]`}
           >
-            <SpotifyIcon className="h-2.5 w-2.5 shrink-0" />
+            <SpotifyIcon className="h-2.5 w-2.5 shrink-0 text-[#1DB954]" />
             {expanded ? 'Now Playing' : 'Spotify'}
           </p>
           <p
@@ -285,8 +298,8 @@ function SpotifyPlayerCard({
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
           aria-label={expanded ? 'Hide Spotify player' : `Play ${displayTitle} on Spotify`}
-          className={`${playClass} grid shrink-0 place-items-center rounded-full text-black transition-transform duration-200 hover:scale-105 active:scale-95`}
-          style={{ background: accentColor, boxShadow: `0 6px 18px ${accentColor}55` }}
+          className={`${playClass} inline-flex shrink-0 items-center justify-center rounded-full p-0 leading-none text-[#050505] transition-transform duration-200 hover:scale-105 active:scale-95`}
+          style={{ background: SPOTIFY_GREEN, boxShadow: '0 6px 18px rgba(29, 185, 84, 0.42)' }}
         >
           {expanded ? <PauseIcon /> : <PlayIcon />}
         </button>
@@ -299,8 +312,7 @@ function SpotifyPlayerCard({
             href={parsed.url}
             target="_blank"
             rel="noreferrer noopener"
-            className="inline-flex items-center gap-1 text-[10px] font-semibold transition-opacity hover:opacity-80"
-            style={{ color: accentColor }}
+            className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#1DB954] transition-opacity hover:opacity-80"
           >
             Open in Spotify <ExternalIcon />
           </a>
@@ -333,6 +345,28 @@ function SpotifyPlayerCard({
           />
         </div>
       )}
+
+      {/* Draggable iPhone AssistiveTouch-style floating Spotify button */}
+      {showFloatingPill &&
+        mounted &&
+        createPortal(
+          <FloatingAssistiveButton
+            storageKey="tapvinci_spotify_assistive_pos"
+            defaultAnchor="bottom-right"
+            color={SPOTIFY_GREEN}
+            glowColor="0 4px 12px rgba(29, 185, 84, 0.42)"
+            activeGlowColor="0 0 18px rgba(29, 185, 84, 0.65)"
+            activeBorderColor="rgba(29, 185, 84, 0.7)"
+            iconTextClass="text-[#050505]"
+            isActive={expanded}
+            ariaLabel={expanded ? `Hide ${displayTitle} Spotify player` : `Play ${displayTitle} on Spotify`}
+            title={displayTitle}
+            onActivate={() => setExpanded((v) => !v)}
+          >
+            {expanded ? <PauseIcon /> : <SpotifyIcon className="block h-5 w-5" />}
+          </FloatingAssistiveButton>,
+          document.body
+        )}
     </div>
   )
 }
@@ -360,15 +394,15 @@ class SpotifyBoundary extends Component<{ children: ReactNode }, { hasError: boo
 
 function PlayIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 translate-x-[1px]" fill="currentColor" aria-hidden="true">
-      <path d="M8 5.14v13.72c0 .78.84 1.26 1.5.86l10.02-6.86a1 1 0 0 0 0-1.72L9.5 4.28A1 1 0 0 0 8 5.14Z" />
+    <svg viewBox="0 0 24 24" className="block h-4 w-4" fill="currentColor" aria-hidden="true">
+      <path d="M8.5 5.65a.75.75 0 0 1 1.14-.64l10.1 6.35a.75.75 0 0 1 0 1.28l-10.1 6.35a.75.75 0 0 1-1.14-.64V5.65Z" />
     </svg>
   )
 }
 
 function PauseIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="block h-4 w-4" fill="currentColor" aria-hidden="true">
       <rect x="6" y="5" width="4" height="14" rx="1" />
       <rect x="14" y="5" width="4" height="14" rx="1" />
     </svg>

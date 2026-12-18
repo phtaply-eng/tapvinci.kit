@@ -1123,7 +1123,12 @@ export default function TaplyTemplate({
                 </h2>
                 <div className="space-y-2.5">
                   {showSpotify && (
-                    <SpotifyPlayer spotifyUrl={localProfile.spotify_url} accentColor="#D4AF37" compact />
+                    <SpotifyPlayer
+                      spotifyUrl={localProfile.spotify_url}
+                      accentColor="#D4AF37"
+                      compact
+                      showFloatingPill={!isLivePreview}
+                    />
                   )}
                   {showYouTube && (
                     <YouTubePlayer
