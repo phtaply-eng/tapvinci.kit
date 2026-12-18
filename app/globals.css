@@ -249,16 +249,16 @@ body {
 }
 .glow-behind {
   position: absolute;
-  inset: -32px;
+  inset: -20px;
   background: var(--sg-glow, var(--sg, #D4AF37));
-  filter: blur(55px);
-  opacity: var(--sg-glow-opacity, 0.3);
-  border-radius: 60px;
+  filter: blur(48px);
+  opacity: var(--sg-glow-opacity, 0.16);
+  border-radius: 54px;
   z-index: 0;
   pointer-events: none;
   transition: opacity 0.3s;
 }
-.taply-gold-wrapper.light-mode .glow-behind { opacity: 0.32; }
+.taply-gold-wrapper.light-mode .glow-behind { opacity: 0.16; }
 
 .taply-gold-wrapper:not(.light-mode) { background: #050505 !important; }
 .taply-gold-wrapper:not(.light-mode) .taply-card {
@@ -267,7 +267,7 @@ body {
   background: #121214 !important;
   border: 1px solid #242426 !important;
   border-radius: 36px !important;
-  box-shadow: 0 0 80px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) var(--sg-glow-alpha, 26%), transparent), 0 0 140px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) calc(var(--sg-glow-alpha, 26%) / 2), transparent) !important;
+  box-shadow: 0 0 56px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) var(--sg-glow-alpha, 18%), transparent), 0 0 100px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) calc(var(--sg-glow-alpha, 18%) / 2), transparent) !important;
 }
 
 .taply-gold-wrapper.light-mode { background: #f3f4f6 !important; }
@@ -278,9 +278,9 @@ body {
   border: 1px solid #e5e7eb !important;
   border-radius: 36px !important;
   box-shadow:
-    0 0 55px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) 40%, transparent),
-    0 0 110px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) 22%, transparent),
-    0 20px 50px rgba(0, 0, 0, 0.06) !important;
+    0 0 44px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) 22%, transparent),
+    0 0 88px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) 11%, transparent),
+    0 18px 44px rgba(0, 0, 0, 0.06) !important;
 }
 .taply-gold-wrapper.light-mode .taply-contact {
   background: #f3f4f6 !important;
@@ -763,7 +763,7 @@ body {
 @media (max-width: 380px) {
   .taply-gold-wrapper { padding: 16px 12px; }
   .taply-card { border-radius: 28px !important; max-width: 100%; }
-  .glow-behind { inset: -14px; filter: blur(34px); border-radius: 44px; }
+  .glow-behind { inset: -10px; filter: blur(26px); border-radius: 40px; }
   .taply-hero { height: 320px; }
   .taply-profile-body h1 { font-size: 24px; }
   .taply-secondary-pills { gap: 8px; }
@@ -773,7 +773,7 @@ body {
 @media (min-width: 381px) and (max-width: 640px) {
   .taply-gold-wrapper { padding: 18px 14px; }
   .taply-card { border-radius: 32px !important; max-width: 390px; }
-  .glow-behind { inset: -16px; filter: blur(36px); border-radius: 48px; }
+  .glow-behind { inset: -12px; filter: blur(28px); border-radius: 44px; }
   .taply-hero { height: 380px; }
 }
 @media (min-width: 641px) and (max-width: 768px) {

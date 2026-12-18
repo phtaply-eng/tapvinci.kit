@@ -948,8 +948,8 @@ export default function TaplyTemplate({
           ['--sg-sec' as any]: secondary,
           ['--sg-text' as any]: secondary,
           ['--sg-glow' as any]: themeTokens.glow,
-          ['--sg-glow-alpha' as any]: `${themeTokens.glowAlpha ?? 26}%`,
-          ['--sg-glow-opacity' as any]: themeTokens.glowOpacity ?? 0.26,
+          ['--sg-glow-alpha' as any]: `${themeTokens.glowAlpha ?? 18}%`,
+          ['--sg-glow-opacity' as any]: themeTokens.glowOpacity ?? 0.16,
           ['--sg-grad' as any]: themeTokens.gradient,
         } as any}
       >
