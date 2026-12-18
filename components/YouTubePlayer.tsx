@@ -22,6 +22,7 @@ type YouTubeOEmbed = {
 }
 
 const OEMBED_TIMEOUT_MS = 8000
+const YOUTUBE_RED = '#FF0000'
 
 /** Normalizes any valid YouTube link into an embeddable reference. */
 export function parseYouTubeUrl(raw?: string | null): ParsedYouTube | null {
@@ -320,7 +321,7 @@ function YouTubePlayerCard({
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
             style={{
-              background: `radial-gradient(140px circle at 0% 0%, ${accentColor}1F, transparent 70%)`,
+              background: `radial-gradient(140px circle at 0% 0%, ${YOUTUBE_RED}1F, transparent 70%)`,
             }}
           />
 
@@ -338,7 +339,7 @@ function YouTubePlayerCard({
               />
             ) : (
               <div
-                className={`${artClass} grid shrink-0 place-items-center border border-white/10 bg-white/5 text-white/50`}
+                className={`${artClass} grid shrink-0 place-items-center border border-white/10 bg-white/5 text-[#FF0000]`}
                 aria-hidden="true"
               >
                 <YouTubeIcon className={compact ? 'h-5 w-5' : 'h-6 w-6'} />
@@ -349,10 +350,9 @@ function YouTubePlayerCard({
               <p
                 className={`mb-0.5 flex items-center gap-1.5 font-bold uppercase tracking-[0.18em] ${
                   compact ? 'text-[8px]' : 'text-[9px]'
-                }`}
-                style={{ color: accentColor }}
+                } text-[#FF4E45]`}
               >
-                <YouTubeIcon className="h-2.5 w-2.5 shrink-0" />
+                <YouTubeIcon className="h-2.5 w-2.5 shrink-0 text-[#FF0000]" />
                 {isPlaying ? 'Now Playing' : 'YouTube'}
               </p>
               <p
@@ -395,8 +395,8 @@ function YouTubePlayerCard({
                     ? 'Pause YouTube song'
                     : `Play ${displayTitle} on YouTube`
               }
-              className={`${playClass} grid shrink-0 place-items-center rounded-full text-black transition-transform duration-200 hover:scale-105 active:scale-95`}
-              style={{ background: accentColor, boxShadow: `0 6px 18px ${accentColor}55` }}
+              className={`${playClass} grid shrink-0 place-items-center rounded-full text-white transition-transform duration-200 hover:scale-105 active:scale-95`}
+              style={{ background: YOUTUBE_RED, boxShadow: '0 6px 18px rgba(255, 0, 0, 0.45)' }}
             >
               {embedBlocked ? <ExternalIcon className="h-3.5 w-3.5" /> : isPlaying ? <PauseIcon /> : <PlayIcon />}
             </button>
@@ -408,8 +408,7 @@ function YouTubePlayerCard({
                 href={parsed.url}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="inline-flex items-center gap-1 text-[10px] font-semibold transition-opacity hover:opacity-80"
-                style={{ color: accentColor }}
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#FF4E45] transition-opacity hover:opacity-80"
               >
                 Open on YouTube <ExternalIcon className="h-2.5 w-2.5" />
               </a>
@@ -467,8 +466,8 @@ function YouTubePlayerCard({
                     ? 'Pause song'
                     : 'Play song'
               }
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-black transition-transform hover:scale-105 active:scale-95"
-              style={{ background: accentColor }}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-white transition-transform hover:scale-105 active:scale-95"
+              style={{ background: YOUTUBE_RED, boxShadow: '0 4px 12px rgba(255, 0, 0, 0.4)' }}
             >
               {embedBlocked ? (
                 <ExternalIcon className="h-3 w-3" />
@@ -483,9 +482,9 @@ function YouTubePlayerCard({
               <div className="flex items-center gap-1.5">
                 {isPlaying && !isMuted && (
                   <span className="inline-flex items-end gap-[2px] h-2.5 shrink-0" aria-hidden="true">
-                    <span className="w-[2px] h-2 animate-pulse rounded-full" style={{ background: accentColor }} />
-                    <span className="w-[2px] h-2.5 animate-pulse rounded-full [animation-delay:150ms]" style={{ background: accentColor }} />
-                    <span className="w-[2px] h-1.5 animate-pulse rounded-full [animation-delay:300ms]" style={{ background: accentColor }} />
+                    <span className="w-[2px] h-2 animate-pulse rounded-full" style={{ background: YOUTUBE_RED }} />
+                    <span className="w-[2px] h-2.5 animate-pulse rounded-full [animation-delay:150ms]" style={{ background: YOUTUBE_RED }} />
+                    <span className="w-[2px] h-1.5 animate-pulse rounded-full [animation-delay:300ms]" style={{ background: YOUTUBE_RED }} />
                   </span>
                 )}
                 <p className="truncate text-[11px] font-semibold leading-tight text-white" title={displayTitle}>
