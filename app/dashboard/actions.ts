@@ -243,6 +243,33 @@ export async function saveDashboardProfileAction(input: {
         error = retry.error
       }
 
+      if (error && /show_verified_badge|youtube_url|show_youtube/i.test(error.message || '')) {
+        if (!String(updatePayload.youtube_url || '').trim()) {
+          const {
+            show_verified_badge: _omitBadge,
+            youtube_url: _omitYt,
+            show_youtube: _omitShowYt,
+            ...withoutNewCols
+          } = updatePayload
+          const retryCols = await supabase
+            .from('profiles')
+            .update(withoutNewCols)
+            .eq('id', targetProfileId)
+            .select('*')
+            .single()
+          data = retryCols.data
+          error = retryCols.error
+        } else {
+          return {
+            ok: false,
+            authMissing: false,
+            error:
+              'Run supabase-verified-youtube.sql in Supabase SQL Editor first to save Verified Badge / YouTube song fields.',
+            errorDetails: toErrorInfo(error),
+          }
+        }
+      }
+
       if (error) {
         console.error('[saveDashboardProfileAction] UPDATE failed:', error)
         return {
@@ -270,11 +297,37 @@ export async function saveDashboardProfileAction(input: {
         insertPayload.paid_at = nowIso
       }
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('profiles')
         .insert(insertPayload)
         .select('*')
         .single()
+
+      if (error && /show_verified_badge|youtube_url|show_youtube/i.test(error.message || '')) {
+        if (!String(insertPayload.youtube_url || '').trim()) {
+          const {
+            show_verified_badge: _omitBadge,
+            youtube_url: _omitYt,
+            show_youtube: _omitShowYt,
+            ...withoutNewCols
+          } = insertPayload
+          const retryCols = await supabase
+            .from('profiles')
+            .insert(withoutNewCols)
+            .select('*')
+            .single()
+          data = retryCols.data
+          error = retryCols.error
+        } else {
+          return {
+            ok: false,
+            authMissing: false,
+            error:
+              'Run supabase-verified-youtube.sql in Supabase SQL Editor first to save Verified Badge / YouTube song fields.',
+            errorDetails: toErrorInfo(error),
+          }
+        }
+      }
 
       if (error) {
         console.error('[saveDashboardProfileAction] INSERT failed:', error)
@@ -659,6 +712,21 @@ export async function submitCompleteProfileOrderAction(input: {
     saved = retry.data
     dbError = retry.error
   }
+  if (
+    dbError &&
+    /show_verified_badge|youtube_url|show_youtube/i.test(dbError.message || '') &&
+    !String(combinedPayload.youtube_url || '').trim()
+  ) {
+    const {
+      show_verified_badge: _omitBadge,
+      youtube_url: _omitYt,
+      show_youtube: _omitShowYt,
+      ...withoutNewCols
+    } = combinedPayload
+    const retryCols = await runWrite(withoutNewCols)
+    saved = retryCols.data
+    dbError = retryCols.error
+  }
 
   if (dbError || !saved) {
     if (dbError) {
@@ -667,7 +735,9 @@ export async function submitCompleteProfileOrderAction(input: {
     const friendlyMessage =
       dbError && /delivery_(name|phone|address|courier|note)/i.test(dbError.message || '')
         ? 'Run supabase-payment-verification.sql in Supabase SQL Editor first to save delivery details.'
-        : dbError?.message || 'Database save failed. Please try again.'
+        : dbError && /show_verified_badge|youtube_url|show_youtube/i.test(dbError.message || '')
+          ? 'Run supabase-verified-youtube.sql in Supabase SQL Editor first to save Verified Badge / YouTube song fields.'
+          : dbError?.message || 'Database save failed. Please try again.'
 
     return {
       ok: false,

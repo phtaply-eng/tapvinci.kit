@@ -59,3 +59,49 @@ export const SPOTIFY_URL_PATTERN =
 
 export const isValidSpotifyUrl = (value: string) =>
   !value.trim() || SPOTIFY_URL_PATTERN.test(value.trim())
+
+const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/
+
+/**
+ * Extracts an 11-char YouTube video ID from standard YouTube, youtu.be,
+ * YouTube Music, Shorts, or embed URLs.
+ */
+export function extractYouTubeVideoId(raw?: string | null): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+
+  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    const parsed = new URL(normalized)
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
+
+    if (host === 'youtu.be') {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0] || ''
+      return YOUTUBE_ID_RE.test(seg) ? seg : null
+    }
+
+    if (
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtube-nocookie.com'
+    ) {
+      const pathParts = parsed.pathname.split('/').filter(Boolean)
+      if (pathParts[0] === 'watch' || parsed.pathname === '/' || pathParts.length === 0) {
+        const v = parsed.searchParams.get('v') || ''
+        return YOUTUBE_ID_RE.test(v) ? v : null
+      }
+      if (['embed', 'shorts', 'live', 'v'].includes(pathParts[0])) {
+        const id = pathParts[1] || ''
+        return YOUTUBE_ID_RE.test(id) ? id : null
+      }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+export const isValidYouTubeUrl = (value: string) =>
+  !value.trim() || Boolean(extractYouTubeVideoId(value))

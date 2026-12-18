@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import LoginModal from '@/components/LoginModal'
 import SpotifyPlayer from '@/components/SpotifyPlayer'
+import YouTubePlayer from '@/components/YouTubePlayer'
 import { getStreakCount, getTapCount, getVisibleEducation } from '../lib/profile-display'
 import { isProfileOwner } from '../lib/profile-ownership'
 import { isOptimizableImageSrc } from '../lib/image-utils'
@@ -21,9 +22,11 @@ const EditDrawer = dynamic(() => import('@/components/EditDrawer'), { ssr: false
 export default function TaplyTemplate({
   profile,
   isOwner: serverIsOwner = false,
+  isLivePreview = false,
 }: {
   profile: any
   isOwner?: boolean
+  isLivePreview?: boolean
 }) {
   // Local state for real-time live preview
   const [localProfile, setLocalProfile] = useState(profile)
@@ -227,6 +230,9 @@ export default function TaplyTemplate({
   const showAbout = Boolean(String(localProfile.about || '').trim()) && localProfile.show_about !== false
   const showEducation = Boolean(String(localProfile.school || '').trim()) && visibleEducation.hasAny
   const showSpotify = Boolean(localProfile.spotify_url) && localProfile.show_spotify !== false
+  const showYouTube = Boolean(localProfile.youtube_url) && localProfile.show_youtube !== false
+  const showNowPlaying = showSpotify || showYouTube
+  const showVerifiedBadge = localProfile.show_verified_badge !== false
   
   const mapsVisible =
     localProfile.socials_visible?.google_maps !== false && localProfile.show_google_maps !== false
@@ -971,7 +977,30 @@ export default function TaplyTemplate({
                     textShadow: '0 2px 20px rgba(0,0,0,0.6), 0 2px 10px rgba(0,0,0,0.5)',
                   }}
                 >
-                  {localProfile.name || 'Your Name'}
+                  <span>{localProfile.name || 'Your Name'}</span>
+                  {showVerifiedBadge && (
+                    <span
+                      className="ml-1.5 inline-flex align-middle -mt-0.5 shrink-0"
+                      title="Verified profile"
+                      aria-label="Verified profile"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        style={{ width: '0.62em', height: '0.62em' }}
+                        className="drop-shadow-[0_2px_6px_rgba(24,119,242,0.45)]"
+                        aria-hidden="true"
+                      >
+                        <path
+                          fill="#1877F2"
+                          d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34Z"
+                        />
+                        <path
+                          fill="#FFFFFF"
+                          d="M10.45 15.85a.9.9 0 0 1-.64-.26l-2.6-2.6a.9.9 0 1 1 1.27-1.27l1.96 1.96 5.08-5.08a.9.9 0 1 1 1.27 1.27l-5.7 5.72a.9.9 0 0 1-.64.26Z"
+                        />
+                      </svg>
+                    </span>
+                  )}
                 </h1>
                 <p
                   className="subtitle-gold job-title"
@@ -1083,12 +1112,28 @@ export default function TaplyTemplate({
               </section>
             )}
 
-            {showSpotify && (
+            {showNowPlaying && (
               <section className="taply-section">
                 <h2 style={{ color: '#D4AF37' }}>
-                  <i className="fa-brands fa-spotify" style={{ color: '#D4AF37' }}></i> Now Playing
+                  <i
+                    className={showSpotify && !showYouTube ? 'fa-brands fa-spotify' : 'fa-solid fa-music'}
+                    style={{ color: '#D4AF37' }}
+                  ></i>{' '}
+                  Now Playing
                 </h2>
-                <SpotifyPlayer spotifyUrl={localProfile.spotify_url} accentColor="#D4AF37" compact />
+                <div className="space-y-2.5">
+                  {showSpotify && (
+                    <SpotifyPlayer spotifyUrl={localProfile.spotify_url} accentColor="#D4AF37" compact />
+                  )}
+                  {showYouTube && (
+                    <YouTubePlayer
+                      youtubeUrl={localProfile.youtube_url}
+                      accentColor="#D4AF37"
+                      compact
+                      showFloatingPill={!isLivePreview}
+                    />
+                  )}
+                </div>
               </section>
             )}
 

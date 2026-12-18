@@ -27,6 +27,7 @@ export type Profile = {
   socials?: Partial<Record<SocialKey,string>>
   socials_visible?: Record<string, boolean>
   spotify_url?: string | null
+  youtube_url?: string | null
   is_admin?: boolean
   role?: string | null
   tier?: string | null
@@ -43,6 +44,8 @@ export type Profile = {
   show_bio?: boolean
   show_about?: boolean
   show_spotify?: boolean
+  show_youtube?: boolean
+  show_verified_badge?: boolean
   show_stats?: boolean
   taps?: number | null
   streak?: number | null

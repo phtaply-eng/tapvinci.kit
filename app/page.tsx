@@ -52,10 +52,10 @@ export const metadata: Metadata = {
 }
 const CONTACT_EMAIL = 'tapvinci@yahoo.com'
 const SOCIALS = [
-  { key: 'facebook', label: 'Facebook', href: 'https://facebook.com/shua.vallinas', icon: 'fa-brands fa-facebook-f' },
-  { key: 'instagram', label: 'Instagram', href: 'https://instagram.com/shuashushu', icon: 'fa-brands fa-instagram' },
-  { key: 'tiktok', label: 'TikTok', href: 'https://www.tiktok.com/@shuashushu5', icon: 'fa-brands fa-tiktok' },
-  { key: 'messenger', label: 'Messenger', href: 'https://m.me/shua.vallinas', icon: 'fa-brands fa-facebook-messenger' },
+  { key: 'facebook', label: 'Facebook', href: 'https://www.facebook.com/tapvinci/', icon: 'fa-brands fa-facebook-f' },
+  { key: 'instagram', label: 'Instagram', href: 'https://instagram.com/tapvinci', icon: 'fa-brands fa-instagram' },
+  { key: 'tiktok', label: 'TikTok', href: 'https://www.tiktok.com/@tapvinci0', icon: 'fa-brands fa-tiktok' },
+  { key: 'messenger', label: 'Messenger', href: 'https://m.me/tapvinci', icon: 'fa-brands fa-facebook-messenger' },
 ]
 
 function SectionHead({ label, title, id }: { label: string; title: string; id?: string }) {

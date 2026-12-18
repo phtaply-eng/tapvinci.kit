@@ -5,7 +5,7 @@ import NextImage from 'next/image'
 import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { createClient } from '../../lib/supabase-browser'
 import { resetMyViewsAction } from '@/app/actions'
-import { SOCIALS_CONFIG, THEMES, isValidSpotifyUrl } from '../../lib/profile-config'
+import { SOCIALS_CONFIG, THEMES, isValidSpotifyUrl, isValidYouTubeUrl } from '../../lib/profile-config'
 import { Field, VisibilityToggle, inputCls, labelCls } from './FormControls'
 
 const BUCKET = 'profile-images'
@@ -463,6 +463,32 @@ export default function UnifiedEditForm({
           />
         </div>
 
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-zinc-300">
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                <path
+                  fill="#1877F2"
+                  d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34Z"
+                />
+                <path
+                  fill="#FFFFFF"
+                  d="M10.45 15.85a.9.9 0 0 1-.64-.26l-2.6-2.6a.9.9 0 1 1 1.27-1.27l1.96 1.96 5.08-5.08a.9.9 0 1 1 1.27 1.27l-5.7 5.72a.9.9 0 0 1-.64.26Z"
+                />
+              </svg>
+              Verified Blue Check
+            </p>
+            <p className="mt-0.5 text-[10px] text-zinc-500">
+              Show the blue verified checkmark badge next to your name.
+            </p>
+          </div>
+          <VisibilityToggle
+            visible={profile.show_verified_badge !== false}
+            onToggle={() => toggleProfileFlag('show_verified_badge')}
+            label="Verified Blue Check"
+          />
+        </div>
+
       </div>
 
       {/* EDUCATION */}
@@ -535,6 +561,26 @@ export default function UnifiedEditForm({
           {profile.spotify_url && !isValidSpotifyUrl(profile.spotify_url) && (
             <p className="mt-1 text-[10px] text-red-400">
               That doesn&apos;t look like a Spotify link yet.
+            </p>
+          )}
+        </Field>
+
+        <Field
+          label="YouTube Link (Full Song)"
+          visible={profile.show_youtube !== false}
+          onToggle={() => toggleProfileFlag('show_youtube')}
+          hint="Paste a YouTube song link for full-track playback. Spotify shows first, YouTube second."
+        >
+          <input
+            value={profile.youtube_url || ''}
+            onChange={(event) => patch({ youtube_url: event.target.value })}
+            className={inputCls}
+            placeholder="https://www.youtube.com/watch?v=..."
+            inputMode="url"
+          />
+          {profile.youtube_url && !isValidYouTubeUrl(profile.youtube_url) && (
+            <p className="mt-1 text-[10px] text-red-400">
+              That doesn&apos;t look like a YouTube video or music link yet.
             </p>
           )}
         </Field>

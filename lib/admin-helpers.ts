@@ -43,6 +43,9 @@ export type AdminProfileRow = {
   theme?: string | { pack?: string } | null
   accent_color?: string | null
   spotify_url?: string | null
+  youtube_url?: string | null
+  show_youtube?: boolean | null
+  show_verified_badge?: boolean | null
   socials?: Record<string, unknown> | null
   socials_visible?: Record<string, boolean> | null
   gcash_qr_url?: string | null

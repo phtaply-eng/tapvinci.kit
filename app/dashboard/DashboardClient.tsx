@@ -34,6 +34,7 @@ const DEFAULT_PROFILE_DATA = {
   socials: { ...DEFAULT_SOCIALS },
   socials_visible: { ...DEFAULT_VISIBLE },
   spotify_url: '',
+  youtube_url: '',
   school: '',
   course: '',
   year_level: '',
@@ -53,6 +54,8 @@ const DEFAULT_PROFILE_DATA = {
   show_bio: true,
   show_about: true,
   show_spotify: true,
+  show_youtube: true,
+  show_verified_badge: true,
   show_stats: true,
   show_views: true,
 }
@@ -489,7 +492,7 @@ export default function DashboardClient({
                   id="live-preview-section"
                   className="live-panel h-auto min-h-0 scroll-mt-24 pb-6"
                 >
-                  <TaplyTemplate profile={profile} />
+                  <TaplyTemplate profile={profile} isLivePreview />
                 </div>
               </div>
             </div>

@@ -71,6 +71,7 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'theme',
   'accent_color',
   'spotify_url',
+  'youtube_url',
   'gcash_qr_url',
   'gcash_name',
   'gcash_number',
@@ -93,6 +94,8 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'show_year_level',
   'show_course',
   'show_spotify',
+  'show_youtube',
+  'show_verified_badge',
   // Orders / fulfillment / payment verification
   'payment_status',
   'payment_method',
