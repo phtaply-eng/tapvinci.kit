@@ -56,11 +56,4 @@ export type Profile = {
   created_at?: string
 }
 
-export const THEMES = [
-  { id: 'gold', name: 'Black Gold', hex: '#D4AF37', desc: 'Luxury default' },
-  { id: 'purple', name: 'Midnight Purple', hex: '#a855f7', desc: 'Creative night' },
-  { id: 'blue', name: 'Ocean Blue', hex: '#2563eb', desc: 'Trust & depth' },
-  { id: 'green', name: 'Forest Green', hex: '#22c55e', desc: 'Growth' },
-  { id: 'pink', name: 'Sunset Pink', hex: '#ec4899', desc: 'Bold / Creator' },
-  { id: 'orange', name: 'Sunset Orange', hex: '#f97316', desc: 'Energy' },
-] as const
+export { THEMES, type ThemeToken } from './profile-config'

@@ -11,7 +11,10 @@
 :root {
   --sg: #D4AF37;
   --sg-ink: #000000;
-  --sg-text: var(--sg);
+  --sg-sec: #E8C766;
+  --sg-glow: #D4AF37;
+  --sg-grad: linear-gradient(135deg, #F0D278 0%, #D4AF37 55%, #B89122 100%);
+  --sg-text: var(--sg-sec);
   --bg: #050505;
   --card: #151515;
   --card2: #1a1a1a;
@@ -71,7 +74,7 @@ body {
   --border: #e5e7eb;
   --line: #e5e7eb;
   --icon-bg: #e5e7eb;
-  --sg-text: color-mix(in srgb, var(--sg) 72%, #000);
+  --sg-text: var(--sg-sec, color-mix(in srgb, var(--sg) 72%, #000));
   background: var(--bg);
 }
 .taply-gold-wrapper.light-mode .taply-glow { opacity: 0.15; }
@@ -177,8 +180,8 @@ body {
 .taply-contact-item a, .taply-contact-item p { font-size: 13px; color: var(--heading); text-decoration: none; margin: 0; word-break: break-word; }
 .taply-footer { padding: 12px 24px 24px; text-align: center; }
 .taply-footer p { font-size: 10px; color: var(--faint); margin: 0; }
-.taply-footer .taply-footer-credit { color: #D4AF37; font-weight: 600; text-decoration: none; transition: color .2s, text-decoration-color .2s; }
-.taply-footer .taply-footer-credit:hover { color: #E8C766; text-decoration: underline; text-underline-offset: 2px; }
+.taply-footer .taply-footer-credit { color: var(--sg-sec, #D4AF37); font-weight: 600; text-decoration: none; transition: color .2s, filter .2s, text-decoration-color .2s; }
+.taply-footer .taply-footer-credit:hover { color: var(--sg-sec, #E8C766); filter: brightness(1.12); text-decoration: underline; text-underline-offset: 2px; }
 
 .taply-theme-toggle {
   position: absolute; top: 16px; right: 16px; z-index: 10;
@@ -243,9 +246,9 @@ body {
 .glow-behind {
   position: absolute;
   inset: -32px;
-  background: var(--sg, #D4AF37);
+  background: var(--sg-glow, var(--sg, #D4AF37));
   filter: blur(55px);
-  opacity: 0.26;
+  opacity: var(--sg-glow-opacity, 0.26);
   border-radius: 60px;
   z-index: -1;
   pointer-events: none;
@@ -260,7 +263,7 @@ body {
   background: #121214 !important;
   border: 1px solid #242426 !important;
   border-radius: 36px !important;
-  box-shadow: 0 0 80px rgba(212,175,55,0.22) !important;
+  box-shadow: 0 0 80px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) var(--sg-glow-alpha, 26%), transparent), 0 0 140px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) calc(var(--sg-glow-alpha, 26%) / 2), transparent) !important;
 }
 
 .taply-gold-wrapper.light-mode { background: #f3f4f6 !important; }
@@ -355,27 +358,27 @@ body {
   gap: 6px;
   padding: 6px 11px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--sg, #D4AF37) 30%, transparent);
-  background: color-mix(in srgb, var(--sg, #D4AF37) 10%, transparent);
-  color: #E8C766;
+  border: 1px solid color-mix(in srgb, var(--sg-sec, #D4AF37) 30%, transparent);
+  background: color-mix(in srgb, var(--sg-sec, #D4AF37) 10%, transparent);
+  color: var(--sg-sec, #E8C766);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1;
   white-space: nowrap;
 }
-.taply-stat-pill i { font-size: 10px; color: var(--sg, #D4AF37); }
+.taply-stat-pill i { font-size: 10px; color: #D4AF37; }
 .taply-stat-pill-fire {
-  border-color: rgba(249, 115, 22, 0.28);
-  background: rgba(249, 115, 22, 0.08);
-  color: #F5D77A;
+  border-color: color-mix(in srgb, var(--sg-sec, #D4AF37) 30%, transparent);
+  background: color-mix(in srgb, var(--sg-sec, #D4AF37) 10%, transparent);
+  color: var(--sg-sec, #E8C766);
 }
 .taply-stat-pill-fire i { color: #f97316; }
 
 .taply-education-card {
   border-radius: 18px;
-  border: 1px solid color-mix(in srgb, var(--sg, #D4AF37) 22%, transparent);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--sg, #D4AF37) 10%, transparent), rgba(24, 24, 27, 0.70));
+  border: 1px solid color-mix(in srgb, var(--sg-sec, #D4AF37) 22%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--sg-sec, #D4AF37) 10%, transparent), rgba(24, 24, 27, 0.70));
   padding: 16px;
 }
 .taply-education-head { display: flex; align-items: center; gap: 12px; }
@@ -385,11 +388,11 @@ body {
   width: 38px;
   height: 38px;
   border-radius: 12px;
-  background: var(--sg, #D4AF37);
-  color: #0b0b0b;
+  background: var(--sg-grad, var(--sg, #D4AF37));
+  color: var(--sg-ink, #0b0b0b);
   font-size: 14px;
   flex-shrink: 0;
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--sg, #D4AF37) 24%, transparent);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) 24%, transparent);
 }
 .taply-education-eyebrow {
   margin: 0;
@@ -397,7 +400,7 @@ body {
   font-weight: 700;
   letter-spacing: 0.20em;
   text-transform: uppercase;
-  color: #D4AF37;
+  color: var(--sg-sec, #D4AF37);
 }
 .taply-education-school {
   margin: 2px 0 0;
@@ -412,7 +415,7 @@ body {
   gap: 8px;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid color-mix(in srgb, var(--sg, #D4AF37) 16%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--sg-sec, #D4AF37) 16%, transparent);
 }
 .taply-education-item { min-width: 0; }
 .taply-education-item span {
@@ -434,20 +437,48 @@ body {
 }
 
 .taply-gold-wrapper.light-mode .taply-stat-pill {
-  border-color: color-mix(in srgb, var(--sg, #D4AF37) 30%, transparent);
-  background: color-mix(in srgb, var(--sg, #D4AF37) 10%, transparent);
-  color: #8a6d1f;
+  border-color: color-mix(in srgb, var(--sg-sec, #8a6d1f) 30%, transparent);
+  background: color-mix(in srgb, var(--sg-sec, #8a6d1f) 10%, transparent);
+  color: var(--sg-sec, #8a6d1f);
 }
 .taply-gold-wrapper.light-mode .taply-stat-pill-fire {
+  border-color: color-mix(in srgb, var(--sg-sec, #8a6d1f) 30%, transparent);
+  background: color-mix(in srgb, var(--sg-sec, #8a6d1f) 10%, transparent);
+  color: var(--sg-sec, #8a6d1f);
+}
+.taply-gold-wrapper:not(.light-mode)[data-theme="gold"] .taply-stat-pill,
+.taply-gold-wrapper:not(.light-mode)[data-theme="green"] .taply-stat-pill {
+  color: #E8C766;
+}
+.taply-gold-wrapper:not(.light-mode)[data-theme="gold"] .taply-stat-pill-fire,
+.taply-gold-wrapper:not(.light-mode)[data-theme="green"] .taply-stat-pill-fire {
+  border-color: rgba(249, 115, 22, 0.28);
+  background: rgba(249, 115, 22, 0.08);
+  color: #F5D77A;
+}
+.taply-gold-wrapper.light-mode[data-theme="gold"] .taply-stat-pill-fire,
+.taply-gold-wrapper.light-mode[data-theme="green"] .taply-stat-pill-fire {
   border-color: rgba(234, 88, 12, 0.25);
   background: rgba(234, 88, 12, 0.08);
   color: #c2410c;
 }
 .taply-gold-wrapper.light-mode .taply-education-card {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--sg, #D4AF37) 10%, transparent), rgba(255, 255, 255, 0.90));
-  border-color: color-mix(in srgb, var(--sg, #D4AF37) 20%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--sg-sec, #D4AF37) 10%, transparent), rgba(255, 255, 255, 0.90));
+  border-color: color-mix(in srgb, var(--sg-sec, #D4AF37) 20%, transparent);
 }
-.taply-gold-wrapper.light-mode .taply-education-eyebrow { color: #8a6d1f; }
+.taply-gold-wrapper.light-mode .taply-education-eyebrow { color: var(--sg-sec, #8a6d1f); }
+
+.taply-quick-tile:hover {
+  border-color: color-mix(in srgb, var(--sg-sec, #D4AF37) 55%, transparent);
+}
+.taply-gold-wrapper.light-mode .taply-quick-tile {
+  background: #ffffff;
+  border-color: #e5e7eb;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+.taply-gold-wrapper.light-mode .taply-quick-tile span {
+  color: #374151;
+}
 
 /* ========== PAYMENT MODAL - GCASH / MAYA SLIDER - V5 ========== */
 .quick-actions-row {
@@ -806,14 +837,14 @@ body {
   line-height: 1.5 !important;
   letter-spacing: 1.2px !important;
   text-transform: uppercase;
-  color: #D4AF37;
+  color: var(--sg-sec, #D4AF37);
   text-align: center;
   max-width: 420px;
   margin: 0 auto 6px !important;
 }
-/* LIGHT MODE FIX - darker gold so it's visible on white */
+/* LIGHT MODE FIX - darker secondary color so it's visible on light surface */
 .taply-gold-wrapper.light-mode .subtitle-gold {
-  color: #8f6a00 !important;
+  color: var(--sg-sec, #8f6a00) !important;
   font-weight: 800 !important;
   opacity: 1 !important;
   text-shadow: none !important;
@@ -821,15 +852,15 @@ body {
 .gold-line-divider {
   width: 48px;
   height: 1px;
-  background: linear-gradient(90deg, transparent 0%, #D4AF37 50%, transparent 100%);
+  background: linear-gradient(90deg, transparent 0%, var(--sg-sec, #D4AF37) 50%, transparent 100%);
   margin: 4px auto 14px auto !important;
   border-radius: 1px;
   opacity: 0.9;
   box-shadow: none;
 }
-/* light mode - keep same dark gold and close */
+/* light mode - keep matching dark secondary and close */
 .taply-gold-wrapper.light-mode .gold-line-divider {
-  background: linear-gradient(90deg, transparent 0%, #8f6a00 50%, transparent 100%) !important;
+  background: linear-gradient(90deg, transparent 0%, var(--sg-sec, #8f6a00) 50%, transparent 100%) !important;
   opacity: 1 !important;
   margin: 4px auto 14px auto !important;
 }

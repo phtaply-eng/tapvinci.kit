@@ -5,7 +5,13 @@ import NextImage from 'next/image'
 import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { createClient } from '../../lib/supabase-browser'
 import { resetMyViewsAction } from '@/app/actions'
-import { SOCIALS_CONFIG, THEMES, isValidSpotifyUrl, isValidYouTubeUrl } from '../../lib/profile-config'
+import {
+  SOCIALS_CONFIG,
+  THEMES,
+  isValidSpotifyUrl,
+  isValidYouTubeUrl,
+  resolveProfileTheme,
+} from '../../lib/profile-config'
 import { Field, VisibilityToggle, inputCls, labelCls } from './FormControls'
 
 const BUCKET = 'profile-images'
@@ -260,7 +266,7 @@ export default function UnifiedEditForm({
   }
 
   const gallery = profile.gallery || []
-  const accent = profile.accent_color || '#D4AF37'
+  const activeTheme = resolveProfileTheme(profile)
   const mapsVisible = socialsVisible.google_maps !== false
 
   return (
@@ -378,29 +384,45 @@ export default function UnifiedEditForm({
       <div className="space-y-3 border-t border-zinc-800 pt-4">
         <SectionTitle>Themes</SectionTitle>
         <div className="grid grid-cols-2 gap-2">
-          {THEMES.map((theme) => (
-            <button
-              key={theme.id}
-              type="button"
-              onClick={() => patch({ accent_color: theme.hex, theme: theme.id })}
-              className={`rounded-xl border-2 p-3 text-left transition ${
-                profile.theme === theme.id
-                  ? 'scale-[1.02] border-white'
-                  : 'border-zinc-700 hover:border-zinc-500'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <div
-                  className="h-5 w-5 rounded-full border border-white/20"
-                  style={{ background: theme.hex }}
-                />
-                <span className="text-xs font-bold">{theme.name}</span>
-              </div>
-              <p className="mt-1 text-[10px] text-zinc-500">
-                {theme.desc} • {theme.hex}
-              </p>
-            </button>
-          ))}
+          {THEMES.map((theme) => {
+            const isSelected = activeTheme.id === theme.id
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                onClick={() => patch({ accent_color: theme.hex, theme: theme.id })}
+                className={`rounded-xl border-2 p-3 text-left transition ${
+                  isSelected
+                    ? 'scale-[1.02] bg-white/[0.04]'
+                    : 'border-zinc-700 hover:border-zinc-500'
+                }`}
+                style={
+                  isSelected
+                    ? {
+                        borderColor: theme.secondary,
+                        boxShadow: `0 0 0 1px ${theme.secondary}40, 0 8px 24px -12px ${theme.glow}80`,
+                      }
+                    : undefined
+                }
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="relative flex-shrink-0">
+                    <div
+                      className="h-6 w-6 rounded-full border border-white/20"
+                      style={{ background: theme.gradient }}
+                    />
+                    <span
+                      className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-zinc-950"
+                      style={{ background: theme.secondary }}
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <span className="text-xs font-bold text-white">{theme.name}</span>
+                </div>
+                <p className="mt-1.5 text-[10px] text-zinc-400">{theme.desc}</p>
+              </button>
+            )
+          })}
         </div>
       </div>
 
@@ -939,7 +961,7 @@ export default function UnifiedEditForm({
         onClick={() => void onSave()}
         disabled={saving || uploading}
         className="w-full rounded-xl py-3 font-bold transition hover:brightness-110 disabled:opacity-50"
-        style={{ background: accent, color: 'black' }}
+        style={{ background: activeTheme.gradient, color: activeTheme.buttonText }}
       >
         {saving ? 'Saving...' : isAdminAccount ? 'Save Profile' : 'Save Profile'}
       </button>

@@ -45,14 +45,135 @@ export const SOCIALS_CONFIG = [
   { key: 'website', label: 'Website', icon: 'fa-solid fa-globe', color: 'text-zinc-400', placeholder: 'https://yourwebsite.com' },
 ]
 
-export const THEMES = [
-  { id: 'gold', name: 'Black Gold', hex: '#D4AF37', desc: 'Default luxury' },
-  { id: 'purple', name: 'Midnight Purple', hex: '#a855f7', desc: 'Creative / Tour' },
-  { id: 'blue', name: 'Ocean Blue', hex: '#2563eb', desc: 'Professional' },
-  { id: 'green', name: 'Forest Green', hex: '#22c55e', desc: 'Fresh / Nature' },
-  { id: 'pink', name: 'Sunset Pink', hex: '#ec4899', desc: 'Bold / Creator' },
-  { id: 'orange', name: 'Sunrise Orange', hex: '#f97316', desc: 'Energetic' },
+export type ThemeToken = {
+  id: string
+  name: string
+  hex: string
+  desc: string
+  gradient: string
+  buttonText: string
+  secondary: string
+  lightSecondary: string
+  glow: string
+  glowAlpha?: number
+  glowOpacity?: number
+  buttonShadow?: string
+  legacyHexes: string[]
+}
+
+export const THEMES: readonly ThemeToken[] = [
+  {
+    id: 'gold',
+    name: 'Black Gold',
+    hex: '#D4AF37',
+    desc: 'Default luxury',
+    gradient: '#D4AF37',
+    buttonText: '#0A0A0A',
+    secondary: '#D4AF37',
+    lightSecondary: '#8F6A00',
+    glow: '#D4AF37',
+    glowAlpha: 22,
+    glowOpacity: 0.26,
+    buttonShadow: 'none',
+    legacyHexes: ['#d4af37', '#e8c766'],
+  },
+  {
+    id: 'purple',
+    name: 'Midnight Purple',
+    hex: '#9333EA',
+    desc: 'Amethyst & Silver',
+    gradient: 'linear-gradient(135deg, #C084FC 0%, #9333EA 55%, #7E22CE 100%)',
+    buttonText: '#0A0A0A',
+    secondary: '#D8B4FE',
+    lightSecondary: '#7E22CE',
+    glow: '#A855F7',
+    legacyHexes: ['#9333ea', '#a855f7'],
+  },
+  {
+    id: 'blue',
+    name: 'Ocean Blue',
+    hex: '#2563EB',
+    desc: 'Royal Blue Glow',
+    gradient: '#2563EB',
+    buttonText: '#0A0A0A',
+    secondary: '#60A5FA',
+    lightSecondary: '#1D4ED8',
+    glow: '#2563EB',
+    glowAlpha: 42,
+    glowOpacity: 0.40,
+    buttonShadow: '0 0 22px rgba(37, 99, 235, 0.65), 0 6px 18px -4px rgba(37, 99, 235, 0.7)',
+    legacyHexes: ['#2563eb', '#1d4ed8', '#3b82f6'],
+  },
+  {
+    id: 'green',
+    name: 'Forest Green',
+    hex: '#22FF66',
+    desc: 'Fresh / Nature',
+    gradient: '#22FF66',
+    buttonText: '#0A0A0A',
+    secondary: '#D4AF37',
+    lightSecondary: '#8F6A00',
+    glow: '#D4AF37',
+    glowAlpha: 22,
+    glowOpacity: 0.26,
+    buttonShadow: 'none',
+    legacyHexes: ['#22ff66', '#22c55e', '#10b981'],
+  },
+  {
+    id: 'pink',
+    name: 'Sunset Pink',
+    hex: '#EC4899',
+    desc: 'Rose & Blush',
+    gradient: 'linear-gradient(135deg, #F472B6 0%, #EC4899 55%, #DB2777 100%)',
+    buttonText: '#0A0A0A',
+    secondary: '#F9A8D4',
+    lightSecondary: '#BE185D',
+    glow: '#EC4899',
+    legacyHexes: ['#ec4899', '#f472b6'],
+  },
+  {
+    id: 'orange',
+    name: 'Sunrise Orange',
+    hex: '#F97316',
+    desc: 'Copper & Amber',
+    gradient: 'linear-gradient(135deg, #FB923C 0%, #F97316 55%, #EA580C 100%)',
+    buttonText: '#0A0A0A',
+    secondary: '#FDBA74',
+    lightSecondary: '#C2410C',
+    glow: '#F97316',
+    legacyHexes: ['#f97316', '#fb923c'],
+  },
 ]
+
+export function resolveProfileTheme(
+  profile?: { theme?: unknown; accent_color?: string | null } | null
+): ThemeToken {
+  const rawTheme = profile?.theme
+  const themeId =
+    typeof rawTheme === 'string'
+      ? rawTheme.trim().toLowerCase()
+      : rawTheme && typeof rawTheme === 'object' && 'pack' in rawTheme
+        ? String((rawTheme as { pack?: unknown }).pack || '')
+            .trim()
+            .toLowerCase()
+        : ''
+
+  if (themeId) {
+    const byId = THEMES.find((item) => item.id === themeId)
+    if (byId) return byId
+  }
+
+  const accentHex =
+    typeof profile?.accent_color === 'string' ? profile.accent_color.trim().toLowerCase() : ''
+  if (accentHex) {
+    const byAccent = THEMES.find(
+      (item) => item.hex.toLowerCase() === accentHex || item.legacyHexes.includes(accentHex)
+    )
+    if (byAccent) return byAccent
+  }
+
+  return THEMES[0]
+}
 
 export const SPOTIFY_URL_PATTERN =
   /^(spotify:(track|album|playlist|episode|show|artist):[A-Za-z0-9]+|https?:\/\/(?:open|play)\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?(track|album|playlist|episode|show|artist)\/[A-Za-z0-9]+)/i

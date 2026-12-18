@@ -7,6 +7,7 @@ import LoginModal from '@/components/LoginModal'
 import SpotifyPlayer from '@/components/SpotifyPlayer'
 import YouTubePlayer from '@/components/YouTubePlayer'
 import { getStreakCount, getTapCount, getVisibleEducation } from '../lib/profile-display'
+import { resolveProfileTheme } from '../lib/profile-config'
 import { isProfileOwner } from '../lib/profile-ownership'
 import { isOptimizableImageSrc } from '../lib/image-utils'
 import { createClient } from '../lib/supabase-browser'
@@ -215,7 +216,20 @@ export default function TaplyTemplate({
   // render or a different Google account can never keep editing unlocked.
   const canEdit = authReady && isOwner === true
 
-  const accent = localProfile.accent_color || '#D4AF37'
+  const themeTokens = resolveProfileTheme(localProfile)
+  const accent = themeTokens.hex
+  const secondary = isDark ? themeTokens.secondary : themeTokens.lightSecondary
+  const primaryBtnStyle: React.CSSProperties = {
+    background: themeTokens.gradient,
+    color: themeTokens.buttonText,
+    borderColor: 'transparent',
+    boxShadow: themeTokens.buttonShadow ?? `0 6px 20px -6px ${themeTokens.glow}66`,
+  }
+  const pillBtnStyle: React.CSSProperties = {
+    background: themeTokens.gradient,
+    color: themeTokens.buttonText,
+    boxShadow: 'none',
+  }
 
   const visiblePhone = localProfile.show_phone !== false && localProfile.phone ? String(localProfile.phone) : ''
   const visibleEmail = localProfile.show_email !== false && localProfile.email ? String(localProfile.email) : ''
@@ -476,8 +490,8 @@ export default function TaplyTemplate({
   const socialsSection =
     socialButtons.length > 0 ? (
       <section className="taply-section" id="socials">
-        <h2 style={{ color: '#D4AF37' }}>
-          <i className="fa-solid fa-link" style={{ color: '#D4AF37' }}></i> Social Media
+        <h2 style={{ color: secondary }}>
+          <i className="fa-solid fa-link" style={{ color: secondary }}></i> Social Media
         </h2>
         
         <div className="mt-4 flex w-full flex-row flex-nowrap gap-4 overflow-x-auto overscroll-x-contain scroll-smooth snap-x snap-mandatory scroll-px-4 px-4 pb-2 touch-pan-x [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
@@ -523,8 +537,8 @@ export default function TaplyTemplate({
   const gallerySection =
     gallery.length > 0 ? (
       <section className="taply-section">
-        <h2 style={{ color: '#D4AF37' }}>
-          <i className="fa-regular fa-images" style={{ color: '#D4AF37' }}></i> Gallery
+        <h2 style={{ color: secondary }}>
+          <i className="fa-regular fa-images" style={{ color: secondary }}></i> Gallery
         </h2>
         
         {gallery.length <= 5 ? (
@@ -534,7 +548,7 @@ export default function TaplyTemplate({
             {gallery.length > 1 ? (
               <button
                 onClick={() => setCurrentGalleryIndex((prev) => (prev - 1 + gallery.length) % gallery.length)}
-                className="flex-shrink-0 w-10 h-10 rounded-full bg-[#1E1E20] text-white flex items-center justify-center border border-white/10 hover:bg-[#D4AF37] hover:text-black hover:border-[#D4AF37] transition-all shadow-md active:scale-95"
+                className="flex-shrink-0 w-10 h-10 rounded-full bg-[#1E1E20] text-white flex items-center justify-center border border-white/10 hover:border-[var(--sg-sec)] hover:text-[var(--sg-sec)] transition-all shadow-md active:scale-95"
                 aria-label="Previous image"
               >
                 <i className="fa-solid fa-chevron-left text-sm" />
@@ -563,8 +577,9 @@ export default function TaplyTemplate({
                     <div
                       key={i}
                       className={`h-1.5 rounded-full transition-all duration-300 ${
-                        i === currentGalleryIndex ? 'bg-[#D4AF37] w-4' : 'bg-white/40 w-1.5'
+                        i === currentGalleryIndex ? 'w-4' : 'bg-white/40 w-1.5'
                       }`}
+                      style={i === currentGalleryIndex ? { backgroundColor: secondary } : undefined}
                     />
                   ))}
                 </div>
@@ -575,7 +590,7 @@ export default function TaplyTemplate({
             {gallery.length > 1 ? (
               <button
                 onClick={() => setCurrentGalleryIndex((prev) => (prev + 1) % gallery.length)}
-                className="flex-shrink-0 w-10 h-10 rounded-full bg-[#1E1E20] text-white flex items-center justify-center border border-white/10 hover:bg-[#D4AF37] hover:text-black hover:border-[#D4AF37] transition-all shadow-md active:scale-95"
+                className="flex-shrink-0 w-10 h-10 rounded-full bg-[#1E1E20] text-white flex items-center justify-center border border-white/10 hover:border-[var(--sg-sec)] hover:text-[var(--sg-sec)] transition-all shadow-md active:scale-95"
                 aria-label="Next image"
               >
                 <i className="fa-solid fa-chevron-right text-sm" />
@@ -614,8 +629,8 @@ export default function TaplyTemplate({
   const contactSection =
     visiblePhone || visibleEmail || visibleAddress ? (
       <section className="taply-contact">
-        <h2 style={{ color: '#D4AF37' }}>
-          <i className="fa-solid fa-address-book" style={{ color: '#D4AF37' }}></i> Contact
+        <h2 style={{ color: secondary }}>
+          <i className="fa-solid fa-address-book" style={{ color: secondary }}></i> Contact
         </h2>
         {visiblePhone && (
           <div className="taply-contact-item">
@@ -655,8 +670,8 @@ export default function TaplyTemplate({
 
   const quickActionsSection = (
     <section className="taply-section">
-      <h2 style={{ color: '#D4AF37' }}>
-        <i className="fa-solid fa-bolt" style={{ color: '#D4AF37' }}></i> Quick Actions
+      <h2 style={{ color: secondary }}>
+        <i className="fa-solid fa-bolt" style={{ color: secondary }}></i> Quick Actions
       </h2>
 
       {/* ──────────────────────────────────────────────── */}
@@ -668,10 +683,11 @@ export default function TaplyTemplate({
             <a
               href={`tel:${String(localProfile.phone).replace(/[^\d+]/g, '')}`}
               aria-label="Call"
-              className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:border-[#D4AF37]/50 hover:bg-[#222225] active:scale-[0.97]"
+              className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
             >
               <i
-                className="fa-solid fa-phone text-xl text-[#D4AF37] transition-transform duration-200 group-hover:scale-110"
+                className="fa-solid fa-phone text-xl transition-transform duration-200 group-hover:scale-110"
+                style={{ color: secondary }}
                 aria-hidden="true"
               />
               <span className="text-[11px] font-semibold tracking-wide text-gray-300">
@@ -682,10 +698,11 @@ export default function TaplyTemplate({
             <a
               href={`sms:${String(localProfile.phone).replace(/[^\d+]/g, '')}`}
               aria-label="Text"
-              className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:border-[#D4AF37]/50 hover:bg-[#222225] active:scale-[0.97]"
+              className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
             >
               <i
-                className="fa-solid fa-comment-sms text-xl text-[#D4AF37] transition-transform duration-200 group-hover:scale-110"
+                className="fa-solid fa-comment-sms text-xl transition-transform duration-200 group-hover:scale-110"
+                style={{ color: secondary }}
                 aria-hidden="true"
               />
               <span className="text-[11px] font-semibold tracking-wide text-gray-300">
@@ -699,10 +716,11 @@ export default function TaplyTemplate({
           <a
             href={`mailto:${localProfile.email}`}
             aria-label="Email"
-            className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:border-[#D4AF37]/50 hover:bg-[#222225] active:scale-[0.97]"
+            className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
           >
             <i
-              className="fa-solid fa-envelope text-xl text-[#D4AF37] transition-transform duration-200 group-hover:scale-110"
+              className="fa-solid fa-envelope text-xl transition-transform duration-200 group-hover:scale-110"
+              style={{ color: secondary }}
               aria-hidden="true"
             />
             <span className="text-[11px] font-semibold tracking-wide text-gray-300">
@@ -725,7 +743,8 @@ export default function TaplyTemplate({
             target="_blank"
             rel="noreferrer"
             aria-label="Open in Google Maps"
-            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-2 border-[#D4AF37] bg-white py-2 px-4 text-black shadow-sm transition-transform duration-150 active:scale-95"
+            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-2 bg-white py-2 px-4 text-black shadow-sm transition-transform duration-150 active:scale-95"
+            style={{ borderColor: secondary }}
           >
             <i
               className="fa-solid fa-location-dot text-sm shrink-0"
@@ -739,8 +758,8 @@ export default function TaplyTemplate({
         <button
           type="button"
           onClick={saveContact}
-          className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-2 py-2 px-4 text-black shadow-sm transition-transform duration-150 active:scale-95"
-          style={{ backgroundColor: accent, borderColor: accent }}
+          className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-0 py-2.5 px-4 shadow-sm transition-transform duration-150 active:scale-95"
+          style={pillBtnStyle}
         >
           <i className="fa-solid fa-address-card text-sm shrink-0" aria-hidden="true" />
           <span className="whitespace-nowrap text-[11px] font-semibold leading-none">Save Contact</span>
@@ -750,8 +769,8 @@ export default function TaplyTemplate({
           <button
             type="button"
             onClick={() => setShowPaymentModal(true)}
-            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-2 py-2 px-4 text-black shadow-sm transition-transform duration-150 active:scale-95"
-            style={{ backgroundColor: accent, borderColor: accent }}
+            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-0 py-2.5 px-4 shadow-sm transition-transform duration-150 active:scale-95"
+            style={pillBtnStyle}
           >
             <i className="fa-solid fa-qrcode text-sm shrink-0" aria-hidden="true" />
             <span className="whitespace-nowrap text-[11px] font-semibold leading-none">Pay</span>
@@ -761,8 +780,8 @@ export default function TaplyTemplate({
         <button
           type="button"
           onClick={shareCard}
-          className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-2 py-2 px-4 text-black shadow-sm transition-transform duration-150 active:scale-95"
-          style={{ backgroundColor: accent, borderColor: accent }}
+          className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-0 py-2.5 px-4 shadow-sm transition-transform duration-150 active:scale-95"
+          style={pillBtnStyle}
         >
           <i className="fa-solid fa-share-nodes text-sm shrink-0" aria-hidden="true" />
           <span className="whitespace-nowrap text-[11px] font-semibold leading-none">Share</span>
@@ -792,7 +811,7 @@ export default function TaplyTemplate({
               alignItems: 'center',
               gap: '8px',
               fontSize: '10px',
-              color: '#D4AF37',
+              color: secondary,
               opacity: 0.8,
             }}
           >
@@ -821,7 +840,7 @@ export default function TaplyTemplate({
                   border: 'none',
                   padding: 0,
                   cursor: resettingViews ? 'default' : 'pointer',
-                  color: '#D4AF37',
+                  color: secondary,
                   textDecoration: 'underline',
                   textUnderlineOffset: '2px',
                   opacity: resettingViews ? 0.5 : 1,
@@ -853,7 +872,7 @@ export default function TaplyTemplate({
                 border: 'none',
                 padding: 0,
                 cursor: 'pointer',
-                color: '#D4AF37',
+                color: secondary,
               }}
             >
               <i className="fa-solid fa-pen-to-square" style={{ fontSize: '9px' }} />
@@ -913,11 +932,22 @@ export default function TaplyTemplate({
 
       <div
         suppressHydrationWarning
+        data-theme={themeTokens.id}
         className={`taply-gold-wrapper ${!isDark ? 'light-mode' : ''}`}
-        style={{ background: '#050505', ['--sg' as any]: accent } as any}
+        style={{
+          background: '#050505',
+          ['--sg' as any]: accent,
+          ['--sg-ink' as any]: themeTokens.buttonText,
+          ['--sg-sec' as any]: secondary,
+          ['--sg-text' as any]: secondary,
+          ['--sg-glow' as any]: themeTokens.glow,
+          ['--sg-glow-alpha' as any]: `${themeTokens.glowAlpha ?? 26}%`,
+          ['--sg-glow-opacity' as any]: themeTokens.glowOpacity ?? 0.26,
+          ['--sg-grad' as any]: themeTokens.gradient,
+        } as any}
       >
         <div className="phone-wrap">
-          <div className="glow-behind" style={{ background: accent }} />
+          <div className="glow-behind" style={{ background: themeTokens.glow }} />
           <main
             suppressHydrationWarning
             className={`taply-card ${th.light || !isDark ? 'light-mode' : ''}`}
@@ -926,7 +956,7 @@ export default function TaplyTemplate({
               border: '1px solid #242426',
               borderRadius: '36px',
               width: '390px',
-              boxShadow: `0 0 80px ${accent}45, 0 0 140px ${accent}22`,
+              boxShadow: `0 0 80px ${themeTokens.glow}45, 0 0 140px ${themeTokens.glow}22`,
             } as any}
           >
             {profile.username === 'shuashushu' && (
@@ -977,7 +1007,7 @@ export default function TaplyTemplate({
                     textShadow: '0 2px 20px rgba(0,0,0,0.6), 0 2px 10px rgba(0,0,0,0.5)',
                   }}
                 >
-                  <span>{localProfile.name || 'Your Name'}</span>
+                  <span>{localProfile.name || 'TapVinci'}</span>
                   {showVerifiedBadge && (
                     <span
                       className="ml-1.5 inline-flex align-middle -mt-0.5 shrink-0"
@@ -1011,7 +1041,11 @@ export default function TaplyTemplate({
                     lineHeight: '1.4',
                     letterSpacing: '1px',
                     textTransform: 'uppercase',
-                    color: '#D4AF37', // STATIC GOLD
+                    color: secondary,
+                    textShadow:
+                      themeTokens.id === 'blue' && isDark
+                        ? '0 0 12px rgba(59, 130, 246, 0.55)'
+                        : undefined,
                     textAlign: 'center',
                     margin: '0 auto 18px',
                     maxWidth: '420px',
@@ -1025,16 +1059,19 @@ export default function TaplyTemplate({
                   style={{
                     width: '60px',
                     height: '1.5px',
-                    background: `linear-gradient(90deg, transparent 0%, #D4AF37 20%, #D4AF37 50%, #D4AF37 80%, transparent 100%)`, // STATIC GOLD
+                    background: `linear-gradient(90deg, transparent 0%, ${secondary} 20%, ${secondary} 50%, ${secondary} 80%, transparent 100%)`,
                     margin: '12px auto 0 auto',
                     borderRadius: '2px',
-                    boxShadow: `0 0 8px #D4AF3780`, // STATIC GOLD
+                    boxShadow:
+                      themeTokens.id === 'blue'
+                        ? `0 0 12px ${secondary}CC`
+                        : `0 0 8px ${secondary}80`,
                     opacity: 0.9,
                   }}
                 />
 
                 {showStats && (
-                  <div className="taply-stat-pills" aria-label="Card activity" style={{ '--sg': '#D4AF37' } as any}>
+                  <div className="taply-stat-pills" aria-label="Card activity">
                     <span className="taply-stat-pill">
                       <i className="fa-solid fa-hand-pointer" aria-hidden="true" />
                       {taps} {taps === 1 ? 'tap' : 'taps'}
@@ -1056,7 +1093,7 @@ export default function TaplyTemplate({
                   <a
                     href="#socials"
                     className="taply-primary-btn"
-                    style={{ backgroundColor: accent, color: '#0a0a0a', marginTop: '16px', display: 'inline-flex' }}
+                    style={{ ...primaryBtnStyle, marginTop: '16px', display: 'inline-flex' }}
                   >
                     Let&apos;s Connect ↓
                   </a>
@@ -1066,8 +1103,8 @@ export default function TaplyTemplate({
 
             {showAbout && (
               <section className="taply-section">
-                <h2 style={{ color: '#D4AF37' }}>
-                  <i className="fa-regular fa-user" style={{ color: '#D4AF37' }}></i> About Me
+                <h2 style={{ color: secondary }}>
+                  <i className="fa-regular fa-user" style={{ color: secondary }}></i> About Me
                 </h2>
                 <p>{localProfile.about}</p>
               </section>
@@ -1075,8 +1112,8 @@ export default function TaplyTemplate({
 
             {showEducation && (
               <section className="taply-section">
-                <h2 style={{ color: '#D4AF37' }}>
-                  <i className="fa-solid fa-graduation-cap" style={{ color: '#D4AF37' }}></i>{' '}
+                <h2 style={{ color: secondary }}>
+                  <i className="fa-solid fa-graduation-cap" style={{ color: secondary }}></i>{' '}
                   Education
                 </h2>
                 <div className="taply-education-card">
@@ -1114,10 +1151,10 @@ export default function TaplyTemplate({
 
             {showNowPlaying && (
               <section className="taply-section">
-                <h2 style={{ color: '#D4AF37' }}>
+                <h2 style={{ color: secondary }}>
                   <i
                     className={showSpotify && !showYouTube ? 'fa-brands fa-spotify' : 'fa-solid fa-music'}
-                    style={{ color: '#D4AF37' }}
+                    style={{ color: secondary }}
                   ></i>{' '}
                   Now Playing
                 </h2>
@@ -1125,7 +1162,7 @@ export default function TaplyTemplate({
                   {showSpotify && (
                     <SpotifyPlayer
                       spotifyUrl={localProfile.spotify_url}
-                      accentColor="#D4AF37"
+                      accentColor={secondary}
                       compact
                       showFloatingPill={!isLivePreview}
                     />
@@ -1133,7 +1170,7 @@ export default function TaplyTemplate({
                   {showYouTube && (
                     <YouTubePlayer
                       youtubeUrl={localProfile.youtube_url}
-                      accentColor="#D4AF37"
+                      accentColor={secondary}
                       compact
                       showFloatingPill={!isLivePreview}
                     />
@@ -1248,7 +1285,8 @@ export default function TaplyTemplate({
                         activeTab === 'gcash' ? 'GCash' : 'Maya'
                       )
                     }
-                    className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#E8C766] py-3 text-xs font-bold text-black transition-colors hover:bg-[#D4AF37]"
+                    className="flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold transition hover:brightness-110"
+                    style={{ background: themeTokens.gradient, color: themeTokens.buttonText }}
                   >
                     <i className="fa-solid fa-share-nodes"></i> Share
                   </button>
@@ -1278,7 +1316,7 @@ export default function TaplyTemplate({
             <button
               onClick={closeLightbox}
               style={{ position: 'fixed', top: '20px', right: '20px', zIndex: 100000 }}
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#2A2A2A] bg-[#121214] text-white hover:border-[#D4AF37]"
+              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#2A2A2A] bg-[#121214] text-white hover:border-white/50"
             >
               ×
             </button>
@@ -1289,7 +1327,7 @@ export default function TaplyTemplate({
             >
               <div
                 className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl border border-[#1E1E1E] bg-[#121214]"
-                style={{ boxShadow: '0 0 80px rgba(212,175,55,0.15)' }}
+                style={{ boxShadow: `0 0 80px ${themeTokens.glow}26` }}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
@@ -1324,7 +1362,7 @@ export default function TaplyTemplate({
                       e.stopPropagation()
                       prevImage()
                     }}
-                    className="absolute left-0 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[#2A2A2A] bg-[#121214] text-white hover:border-[#D4AF37] md:-left-12"
+                    className="absolute left-0 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[#2A2A2A] bg-[#121214] text-white hover:border-white/50 md:-left-12"
                   >
                     ‹
                   </button>
@@ -1333,7 +1371,7 @@ export default function TaplyTemplate({
                       e.stopPropagation()
                       nextImage()
                     }}
-                    className="absolute right-0 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[#2A2A2A] bg-[#121214] text-white hover:border-[#D4AF37] md:-right-12"
+                    className="absolute right-0 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[#2A2A2A] bg-[#121214] text-white hover:border-white/50 md:-right-12"
                   >
                     ›
                   </button>
@@ -1392,8 +1430,9 @@ export default function TaplyTemplate({
                     loading="lazy"
                     onClick={() => setLightboxIndex(i)}
                     className={`h-14 w-14 flex-shrink-0 cursor-pointer rounded-lg border-2 object-cover ${
-                      i === lightboxIndex ? 'border-[#D4AF37]' : 'border-transparent opacity-60'
+                      i === lightboxIndex ? '' : 'border-transparent opacity-60'
                     }`}
+                    style={i === lightboxIndex ? { borderColor: secondary } : undefined}
                     unoptimized={!isOptimizableImageSrc(img.src)}
                   />
                 ))}
