@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import NextImage from 'next/image'
 import { THEMES } from '@/lib/profile-config'
+import { EWalletLogo } from '@/components/EWalletLogo'
 
 export type TutorialTopic =
   | 'username'
@@ -1182,13 +1183,19 @@ export function FieldTutorialModal({ topic, onClose }: Props) {
                     <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-white p-1.5 text-black">
                       <i className="fa-solid fa-qrcode text-2xl" aria-hidden="true" />
                     </div>
-                    <span className="mt-1.5 text-[10px] font-bold text-sky-400">GCash</span>
+                    <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-sky-400">
+                      <EWalletLogo brand="gcash" size={13} />
+                      GCash
+                    </span>
                   </div>
                   <div className="flex flex-col items-center rounded-xl border border-zinc-800 bg-[#09090b] p-2.5">
                     <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-white p-1.5 text-black">
                       <i className="fa-solid fa-qrcode text-2xl" aria-hidden="true" />
                     </div>
-                    <span className="mt-1.5 text-[10px] font-bold text-emerald-400">Maya</span>
+                    <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400">
+                      <EWalletLogo brand="maya" size={13} />
+                      Maya
+                    </span>
                   </div>
                 </div>
               </div>

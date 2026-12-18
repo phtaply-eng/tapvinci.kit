@@ -6,6 +6,7 @@ import Image from 'next/image'
 import LoginModal from '@/components/LoginModal'
 import SpotifyPlayer from '@/components/SpotifyPlayer'
 import YouTubePlayer from '@/components/YouTubePlayer'
+import { EWalletLogo } from '@/components/EWalletLogo'
 import { getStreakCount, getTapCount, getVisibleEducation } from '../lib/profile-display'
 import { resolveProfileTheme } from '../lib/profile-config'
 import { isProfileOwner } from '../lib/profile-ownership'
@@ -1006,7 +1007,7 @@ export default function TaplyTemplate({
                     letterSpacing: '0.5px',
                     color: '#FFF8E7',
                     textAlign: 'center',
-                    marginBottom: '10px',
+                    marginBottom: '3px',
                     textWrap: 'balance',
                     textShadow: '0 2px 20px rgba(0,0,0,0.6), 0 2px 10px rgba(0,0,0,0.5)',
                   }}
@@ -1051,7 +1052,7 @@ export default function TaplyTemplate({
                         ? '0 0 12px rgba(59, 130, 246, 0.55)'
                         : undefined,
                     textAlign: 'center',
-                    margin: '0 auto 18px',
+                    margin: '0 auto 14px',
                     maxWidth: '420px',
                   }}
                 >
@@ -1221,28 +1222,30 @@ export default function TaplyTemplate({
                 </button>
               </div>
               <div className="mb-4 px-6">
-                <div className="flex rounded-xl border border-[#1E1E1E] bg-[#050505] p-1">
+                <div className="flex gap-1 rounded-xl border border-[#1E1E1E] bg-[#050505] p-1">
                   {gcashQR && (
                     <button
                       onClick={() => setActiveTab('gcash')}
-                      className={`flex-1 rounded-lg py-2 text-xs font-bold transition-all ${
+                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
                         activeTab === 'gcash'
                           ? 'bg-[#007DFE] text-white shadow-lg'
                           : 'text-gray-400 hover:text-white'
                       }`}
                     >
+                      <EWalletLogo brand="gcash" size={16} />
                       GCash
                     </button>
                   )}
                   {mayaQR && (
                     <button
                       onClick={() => setActiveTab('maya')}
-                      className={`flex-1 rounded-lg py-2 text-xs font-bold transition-all ${
+                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
                         activeTab === 'maya'
                           ? 'bg-[#00D632] text-black shadow-lg'
                           : 'text-gray-400 hover:text-white'
                       }`}
                     >
+                      <EWalletLogo brand="maya" size={16} />
                       Maya
                     </button>
                   )}
@@ -1251,10 +1254,11 @@ export default function TaplyTemplate({
               <div className="px-6 pb-6">
                 <div className="mb-3 flex items-center justify-between">
                   <p
-                    className={`text-[11px] font-bold uppercase tracking-wider ${
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider ${
                       activeTab === 'gcash' ? 'text-[#007DFE]' : 'text-[#00D632]'
                     }`}
                   >
+                    <EWalletLogo brand={activeTab} size={14} />
                     {activeTab === 'gcash' ? 'GCash QR' : 'Maya QR'}
                   </p>
                   <span className="flex items-center gap-1 text-[10px] font-semibold text-[#00D632]">

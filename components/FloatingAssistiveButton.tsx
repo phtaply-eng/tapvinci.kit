@@ -34,6 +34,7 @@ export type FloatingAssistiveButtonProps = {
  * Draggable iPhone AssistiveTouch-style floating circular action button.
  * Can be dragged anywhere within the viewport via touch or mouse while
  * ignoring click activation immediately after a drag gesture.
+ * Once pressed (or while active), reveals a compact Hide pill to dismiss it.
  */
 export default function FloatingAssistiveButton({
   storageKey,
@@ -65,6 +66,8 @@ export default function FloatingAssistiveButton({
     return clampAssistivePos(defaultX, window.innerHeight - ASSISTIVE_SIZE - 24)
   })
   const [isDragging, setIsDragging] = useState(false)
+  const [hasPressed, setHasPressed] = useState(false)
+  const [isHidden, setIsHidden] = useState(false)
 
   const posRef = useRef(pos)
   posRef.current = pos
@@ -127,6 +130,8 @@ export default function FloatingAssistiveButton({
     }
   }, [storageKey])
 
+  if (isHidden) return null
+
   const handlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return
     dragStateRef.current = {
@@ -144,16 +149,16 @@ export default function FloatingAssistiveButton({
       suppressClickRef.current = false
       return
     }
+    setHasPressed(true)
     onActivate()
   }
 
+  const showHidePill = hasPressed || isActive
+  const placeHideLeft =
+    typeof window !== 'undefined' && pos.x + ASSISTIVE_SIZE / 2 > window.innerWidth / 2
+
   return (
-    <button
-      type="button"
-      onPointerDown={handlePointerDown}
-      onClick={handleClick}
-      aria-label={ariaLabel}
-      title={`${title} (drag to move)`}
+    <div
       style={{
         position: 'fixed',
         left: 0,
@@ -161,22 +166,54 @@ export default function FloatingAssistiveButton({
         width: `${ASSISTIVE_SIZE}px`,
         height: `${ASSISTIVE_SIZE}px`,
         transform: `translate3d(${pos.x}px, ${pos.y}px, 0) scale(${isDragging ? 1.07 : 1})`,
-        touchAction: 'none',
         zIndex: 55,
-        borderColor: isActive ? activeBorderColor : undefined,
         transition: isDragging ? 'none' : 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
       }}
-      className="inline-flex items-center justify-center rounded-full border border-white/20 hover:border-white/35 p-0 leading-none select-none cursor-grab active:cursor-grabbing bg-[#121214]/90 backdrop-blur-xl shadow-[0_10px_28px_rgba(0,0,0,0.68)]"
+      className="select-none"
     >
-      <span
-        className={`inline-flex h-[38px] w-[38px] items-center justify-center rounded-full ${iconTextClass}`}
+      <button
+        type="button"
+        onPointerDown={handlePointerDown}
+        onClick={handleClick}
+        aria-label={ariaLabel}
+        title={`${title} (drag to move)`}
         style={{
-          background: color,
-          boxShadow: isActive ? (activeGlowColor || glowColor) : glowColor,
+          width: `${ASSISTIVE_SIZE}px`,
+          height: `${ASSISTIVE_SIZE}px`,
+          touchAction: 'none',
+          borderColor: isActive ? activeBorderColor : undefined,
         }}
+        className="inline-flex items-center justify-center rounded-full border border-white/20 hover:border-white/35 p-0 leading-none select-none cursor-grab active:cursor-grabbing bg-[#121214]/90 backdrop-blur-xl shadow-[0_10px_28px_rgba(0,0,0,0.68)]"
       >
-        {children}
-      </span>
-    </button>
+        <span
+          className={`inline-flex h-[38px] w-[38px] items-center justify-center rounded-full ${iconTextClass}`}
+          style={{
+            background: color,
+            boxShadow: isActive ? (activeGlowColor || glowColor) : glowColor,
+          }}
+        >
+          {children}
+        </span>
+      </button>
+
+      {showHidePill && !isDragging && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            setIsHidden(true)
+          }}
+          aria-label={`Hide ${title} floating button`}
+          title="Hide floating button"
+          className={`absolute top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-full border border-white/20 bg-[#121214]/95 px-2.5 py-1 text-[10px] font-semibold text-zinc-200 shadow-[0_6px_18px_rgba(0,0,0,0.65)] backdrop-blur-xl transition hover:border-white/40 hover:bg-zinc-800 hover:text-white ${
+            placeHideLeft ? 'right-[calc(100%+8px)]' : 'left-[calc(100%+8px)]'
+          }`}
+        >
+          <i className="fa-solid fa-eye-slash text-[9px]" aria-hidden="true" />
+          Hide
+        </button>
+      )}
+    </div>
   )
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Image from 'next/image'
 import { isOptimizableImageSrc } from '@/lib/image-utils'
+import { EWalletLogo } from '@/components/EWalletLogo'
 import { PAYMENT_QR_CONFIG, type PaymentQrEntry, type TapVinciPaymentMethod } from '@/lib/payment-qr-config'
 
 export type PlanTier = 'digital' | 'card'
@@ -736,13 +737,7 @@ export default function PaymentModal({
                           : 'border-white/10 bg-[#0C0C0E] text-zinc-400 hover:border-white/25 hover:text-white'
                       }`}
                     >
-                      <span
-                        className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-extrabold ${
-                          id === 'gcash' ? 'bg-[#007DFE] text-white' : 'bg-[#00D632] text-black'
-                        }`}
-                      >
-                        {id === 'gcash' ? 'G' : 'M'}
-                      </span>
+                      <EWalletLogo brand={id} size={22} />
                       {PAYMENT_QR_CONFIG[id].label}
                     </button>
                   )

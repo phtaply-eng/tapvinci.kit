@@ -96,10 +96,10 @@ body {
 .taply-profile-img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; display: block; }
 .taply-profile-body {
   position: relative;
-  margin-top: -90px;
-  padding: 24px 24px 28px;
+  margin-top: -62px;
+  padding: 20px 24px 28px;
   text-align: center;
-  background: linear-gradient(to top, var(--card) 65%, transparent);
+  background: linear-gradient(to top, var(--card) 72%, transparent);
 }
 .taply-profile-body h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 6px; color: var(--heading); }
 .taply-job-title { color: var(--sg-text); font-size: 8px !important; font-weight: 500 !important; letter-spacing: 1px !important; text-transform: uppercase; margin: 0 0 16px; line-height: 1.4 !important; }
@@ -779,7 +779,7 @@ body {
   .taply-gold-wrapper { padding: 32px; }
   .taply-card { max-width: 500px; border-radius: 32px; }
   .taply-hero { height: 460px; }
-  .taply-profile-body { padding: 28px 28px 32px; }
+  .taply-profile-body { padding: 20px 28px 32px; }
   .taply-profile-body h1 { font-size: 32px; }
   .taply-section { padding: 28px; }
   .taply-glow { width: 1000px; height: 800px; opacity: 0.6; }
@@ -800,7 +800,7 @@ body {
 }
 @media (max-height: 500px) and (orientation: landscape) {
   .taply-hero { height: 280px; }
-  .taply-profile-body { margin-top: -60px; padding: 16px 20px 20px; }
+  .taply-profile-body { margin-top: -46px; padding: 16px 20px 20px; }
   .taply-profile-body h1 { font-size: 22px; }
   .taply-bio { font-size: 12px; margin-bottom: 12px; }
 }

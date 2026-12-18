@@ -2,6 +2,7 @@
 
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { FieldTutorialModal, type TutorialTopic } from './FieldTutorialModal'
+import { EWalletLogo } from '@/components/EWalletLogo'
 import NextImage from 'next/image'
 import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { createClient } from '../../lib/supabase-browser'
@@ -891,7 +892,10 @@ export default function UnifiedEditForm({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {/* GCASH */}
           <div className="space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-400">GCash QR</p>
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-zinc-400">
+              <EWalletLogo brand="gcash" size={16} />
+              GCash QR
+            </p>
             <div
               onDragOver={(event) => {
                 event.preventDefault()
@@ -946,7 +950,10 @@ export default function UnifiedEditForm({
 
           {/* MAYA */}
           <div className="space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-400">Maya QR</p>
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-zinc-400">
+              <EWalletLogo brand="maya" size={16} />
+              Maya QR
+            </p>
             <div
               onDragOver={(event) => {
                 event.preventDefault()
