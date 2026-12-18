@@ -32,7 +32,7 @@ const DEFAULT_GUEST_PROFILE = {
   avatar_url: '',
   photoFocus: 'center 30%',
   phone: '+63 908 327 4971',
-  email: 'tapvinci@yahoo.com',
+  email: 'hello.tapvinci@gmail.com',
   address: 'Quezon City, Philippines',
   mapsLink: 'https://maps.app.goo.gl/Rz2wrV8uDwbg4qox7',
   accent_color: '#D4AF37',

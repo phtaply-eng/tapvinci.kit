@@ -101,7 +101,7 @@ const jsonLd = {
       name: 'TapVinci',
       url: SITE_URL,
       logo: `${SITE_URL}/logo.png`,
-      email: 'tapvinci@yahoo.com',
+      email: 'hello.tapvinci@gmail.com',
       founder: {
         '@type': 'Person',
         name: 'Shua Vallinas',

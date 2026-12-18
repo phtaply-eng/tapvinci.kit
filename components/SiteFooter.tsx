@@ -12,7 +12,7 @@ export default function SiteFooter({ copyright = '' }: { copyright?: string }) {
         <p className="tv-tagline">A NEW STANDARD OF INTRODUCTION • MADE TO CONNECT • PHILIPPINES 2026</p>
         <div className="tv-footer-actions">
           <Link href="/create" className="tv-btn tv-btn-gold tv-btn-sm">Create a Profile</Link>
-          <a href="mailto:tapvinci@yahoo.com" className="tv-btn tv-btn-glass tv-btn-sm">Contact</a>
+          <a href="mailto:hello.tapvinci@gmail.com" className="tv-btn tv-btn-glass tv-btn-sm">Contact</a>
         </div>
         <p className="tv-copy">{copyright}</p>
       </div>

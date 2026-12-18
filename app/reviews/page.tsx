@@ -282,12 +282,12 @@ export default function ReviewsPage() {
               </div>
 
               <div className="tv-reviews-field">
-                <label>YOUR NAME *</label>
+                <label>TapVinci *</label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Your Name"
+                  placeholder="TapVinci"
                   className="tv-reviews-input"
                   maxLength={50}
                 />

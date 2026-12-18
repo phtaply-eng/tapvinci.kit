@@ -50,7 +50,7 @@ export const metadata: Metadata = {
     images: ['/logo.png'],
   },
 }
-const CONTACT_EMAIL = 'tapvinci@yahoo.com'
+const CONTACT_EMAIL = 'hello.tapvinci@gmail.com'
 const SOCIALS = [
   { key: 'facebook', label: 'Facebook', href: 'https://www.facebook.com/tapvinci/', icon: 'fa-brands fa-facebook-f' },
   { key: 'instagram', label: 'Instagram', href: 'https://instagram.com/tapvinci', icon: 'fa-brands fa-instagram' },

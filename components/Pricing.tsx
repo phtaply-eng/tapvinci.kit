@@ -217,7 +217,7 @@ function PlanCard({
   )
 }
 
-export default function Pricing({ contactEmail = 'tapvinci@yahoo.com' }: { contactEmail?: string }) {
+export default function Pricing({ contactEmail = 'hello.tapvinci@gmail.com' }: { contactEmail?: string }) {
   const router = useRouter()
 
   // Professional flow: the dashboard + PaymentModal handles both products.
