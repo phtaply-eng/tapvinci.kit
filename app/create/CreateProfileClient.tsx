@@ -77,9 +77,14 @@ type CreateProfileClientProps = {
 
 function mergeDraftProfile(draft: Record<string, any> | null) {
   const safe = draft && typeof draft === 'object' ? draft : {}
+  const migratedEmail =
+    typeof safe.email === 'string' && safe.email.trim().toLowerCase() === 'tapvinci@yahoo.com'
+      ? 'hello.tapvinci@gmail.com'
+      : safe.email
   return {
     ...DEFAULT_GUEST_PROFILE,
     ...safe,
+    ...(migratedEmail !== undefined ? { email: migratedEmail } : {}),
     socials: { ...DEFAULT_SOCIALS, ...(safe.socials || {}) },
     socials_visible: { ...DEFAULT_VISIBLE, ...(safe.socials_visible || {}) },
   }
@@ -437,7 +442,8 @@ export default function CreateProfileClient({
         .live-panel { height: auto !important; min-height: auto !important; padding-bottom: 0 !important; margin-bottom: 0 !important; }
         .floating-toggle-btn { transition: opacity .3s ease, transform .3s ease; }
         body:has(.menu-panel.open) .floating-toggle-btn { opacity: 0 !important; transform: translateY(16px) !important; pointer-events: none !important; }
-        .live-panel .taply-gold-wrapper { min-height: auto !important; height: auto !important; min-height: 0 !important; padding-bottom: 0 !important; }
+        .live-panel .taply-gold-wrapper { min-height: 100vh !important; min-height: 100dvh !important; padding: 28px 16px 64px !important; }
+        @media (max-width: 640px) { .live-panel .taply-gold-wrapper { padding: 18px 14px 56px !important; } }
       `}</style>
 
       {!showLive && (
@@ -459,7 +465,7 @@ export default function CreateProfileClient({
         </button>
       )}
 
-      <div className="h-auto min-h-0 bg-[#050505] p-4 pb-6 text-white" style={{ height: 'auto', minHeight: 0 }}>
+      <div className="h-auto min-h-0 bg-[#050505] text-white" style={{ height: 'auto', minHeight: 0 }}>
         <div
           className="dashboard-slider-wrapper h-auto min-h-0 w-full overflow-hidden"
           ref={sliderWrapperRef}
@@ -474,7 +480,7 @@ export default function CreateProfileClient({
           >
             <div
               ref={editPanelRef}
-              className="h-auto min-h-0 w-[50%] flex-shrink-0 px-1 lg:px-3"
+              className="h-auto min-h-0 w-[50%] flex-shrink-0 p-4 pb-6 lg:px-6"
               style={{ height: 'auto', minHeight: 0 }}
             >
               <div className="mx-auto h-auto min-h-0 max-w-7xl" style={{ height: 'auto', minHeight: 0 }}>
@@ -554,15 +560,13 @@ export default function CreateProfileClient({
               </div>
             </div>
 
-            <div className="h-auto min-h-0 w-[50%] flex-shrink-0 px-1 lg:px-3">
-              <div className="mx-auto h-auto min-h-0 max-w-7xl">
-                <div
-                  ref={livePreviewRef}
-                  id="live-preview-section"
-                  className="live-panel h-auto min-h-0 scroll-mt-24 pb-6"
-                >
-                  <TaplyTemplate profile={profile} isLivePreview />
-                </div>
+            <div className="h-auto min-h-0 w-[50%] flex-shrink-0">
+              <div
+                ref={livePreviewRef}
+                id="live-preview-section"
+                className="live-panel h-auto min-h-0 scroll-mt-24"
+              >
+                <TaplyTemplate profile={profile} isLivePreview />
               </div>
             </div>
           </div>

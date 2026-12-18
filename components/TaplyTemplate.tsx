@@ -959,11 +959,8 @@ export default function TaplyTemplate({
             suppressHydrationWarning
             className={`taply-card ${th.light || !isDark ? 'light-mode' : ''}`}
             style={{
-              background: '#121214',
-              border: '1px solid #242426',
-              borderRadius: '36px',
-              width: '390px',
-              boxShadow: `0 0 80px ${themeTokens.glow}45, 0 0 140px ${themeTokens.glow}22`,
+              width: '100%',
+              maxWidth: '390px',
             } as any}
           >
             {profile.username === 'shuashushu' && (

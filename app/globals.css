@@ -242,7 +242,9 @@ body {
 /* ===== V5 LIGHT MODE FIXED ===== */
 .phone-wrap {
   position: relative;
-  width: 390px;
+  z-index: 0;
+  width: 100%;
+  max-width: 390px;
   margin: 0 auto;
 }
 .glow-behind {
@@ -250,17 +252,17 @@ body {
   inset: -32px;
   background: var(--sg-glow, var(--sg, #D4AF37));
   filter: blur(55px);
-  opacity: var(--sg-glow-opacity, 0.26);
+  opacity: var(--sg-glow-opacity, 0.3);
   border-radius: 60px;
-  z-index: -1;
+  z-index: 0;
   pointer-events: none;
   transition: opacity 0.3s;
 }
-.taply-gold-wrapper.light-mode .glow-behind { opacity: 0.12; }
+.taply-gold-wrapper.light-mode .glow-behind { opacity: 0.32; }
 
 .taply-gold-wrapper:not(.light-mode) { background: #050505 !important; }
 .taply-gold-wrapper:not(.light-mode) .taply-card {
-  width: 390px !important;
+  width: 100% !important;
   max-width: 390px !important;
   background: #121214 !important;
   border: 1px solid #242426 !important;
@@ -270,12 +272,15 @@ body {
 
 .taply-gold-wrapper.light-mode { background: #f3f4f6 !important; }
 .taply-gold-wrapper.light-mode .taply-card {
-  width: 390px !important;
+  width: 100% !important;
   max-width: 390px !important;
   background: #fafafa !important;
   border: 1px solid #e5e7eb !important;
   border-radius: 36px !important;
-  box-shadow: 0 25px 80px rgba(0,0,0,0.08) !important;
+  box-shadow:
+    0 0 55px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) 40%, transparent),
+    0 0 110px color-mix(in srgb, var(--sg-glow, var(--sg, #D4AF37)) 22%, transparent),
+    0 20px 50px rgba(0, 0, 0, 0.06) !important;
 }
 .taply-gold-wrapper.light-mode .taply-contact {
   background: #f3f4f6 !important;
@@ -756,8 +761,9 @@ body {
 .payment-drop-zone p { font-size: 12px; font-weight: 600; color: #a1a1aa; margin: 0; text-align: center; }
 
 @media (max-width: 380px) {
-  .taply-gold-wrapper { padding: 0; }
-  .taply-card { border-radius: 0 0 28px 28px; max-width: 100%; border: none; }
+  .taply-gold-wrapper { padding: 16px 12px; }
+  .taply-card { border-radius: 28px !important; max-width: 100%; }
+  .glow-behind { inset: -14px; filter: blur(34px); border-radius: 44px; }
   .taply-hero { height: 320px; }
   .taply-profile-body h1 { font-size: 24px; }
   .taply-secondary-pills { gap: 8px; }
@@ -765,8 +771,9 @@ body {
   .taply-reel figure { flex-basis: 96%; }
 }
 @media (min-width: 381px) and (max-width: 640px) {
-  .taply-gold-wrapper { padding: 0; }
-  .taply-card { border-radius: 0 0 28px 28px; max-width: 100%; border: none; border-bottom: 1px solid var(--border); }
+  .taply-gold-wrapper { padding: 18px 14px; }
+  .taply-card { border-radius: 32px !important; max-width: 390px; }
+  .glow-behind { inset: -16px; filter: blur(36px); border-radius: 48px; }
   .taply-hero { height: 380px; }
 }
 @media (min-width: 641px) and (max-width: 768px) {
@@ -788,7 +795,6 @@ body {
 @media (min-width: 1025px) and (max-width: 1440px) {
   .taply-gold-wrapper { padding: 40px; }
   .taply-card { max-width: 440px; border-radius: 32px; box-shadow: 0 25px 100px rgba(0,0,0,0.5); }
-  .taply-gold-wrapper.light-mode .taply-card { box-shadow: 0 25px 100px rgba(0,0,0,0.12); }
   .taply-hero { height: 480px; }
   .taply-profile-body h1 { font-size: 32px; }
   .taply-glow { width: 1200px; height: 900px; }
