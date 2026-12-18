@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { FieldTutorialModal, type TutorialTopic } from './FieldTutorialModal'
 import NextImage from 'next/image'
 import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { createClient } from '../../lib/supabase-browser'
@@ -12,7 +13,7 @@ import {
   isValidYouTubeUrl,
   resolveProfileTheme,
 } from '../../lib/profile-config'
-import { Field, VisibilityToggle, inputCls, labelCls } from './FormControls'
+import { Field, InfoIconButton, VisibilityToggle, inputCls, labelCls } from './FormControls'
 
 const BUCKET = 'profile-images'
 const MAX_INPUT_BYTES = 20 * 1024 * 1024
@@ -110,6 +111,7 @@ export default function UnifiedEditForm({
   const [dragOverGallery, setDragOverGallery] = useState(false)
   const [dragOverGcash, setDragOverGcash] = useState(false)
   const [dragOverMaya, setDragOverMaya] = useState(false)
+  const [activeTutorial, setActiveTutorial] = useState<TutorialTopic | null>(null)
 
   const socials = profile.socials || {}
   const socialsVisible = profile.socials_visible || {}
@@ -289,9 +291,18 @@ export default function UnifiedEditForm({
 
       {/* ACCOUNT */}
       <div className="grid gap-3 border-t border-zinc-800 pt-4 sm:grid-cols-2">
-        <label className="block">
-          <span className={labelCls}>Username</span>
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="tapvinci-username-input"
+              className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400"
+            >
+              Username
+            </label>
+            <InfoIconButton onClick={() => setActiveTutorial('username')} label="Username" />
+          </div>
           <input
+            id="tapvinci-username-input"
             value={profile.username || ''}
             onChange={(event) => patch({ username: event.target.value.toLowerCase() })}
             className={`${inputCls} ${lockUsername ? 'cursor-not-allowed opacity-60' : ''}`}
@@ -305,22 +316,34 @@ export default function UnifiedEditForm({
               Your card link uses this username, so it can’t be changed here.
             </span>
           )}
-        </label>
-        <label className="block">
-          <span className={labelCls}>Name</span>
+        </div>
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="tapvinci-name-input"
+              className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400"
+            >
+              Name
+            </label>
+            <InfoIconButton onClick={() => setActiveTutorial('name')} label="Name" />
+          </div>
           <input
+            id="tapvinci-name-input"
             value={profile.name || ''}
             onChange={(event) => patch({ name: event.target.value })}
             className={inputCls}
             placeholder="Your full name"
             autoComplete="name"
           />
-        </label>
+        </div>
       </div>
 
       {/* PROFILE PHOTO */}
       <div className="space-y-2 border-t border-zinc-800 pt-4">
-        <SectionTitle>Profile Photo</SectionTitle>
+        <div className="flex items-center justify-between gap-2">
+          <SectionTitle>Profile Photo</SectionTitle>
+          <InfoIconButton onClick={() => setActiveTutorial('profile_photo')} label="Profile Photo" />
+        </div>
         <div
           onDragOver={(event) => {
             event.preventDefault()
@@ -382,7 +405,10 @@ export default function UnifiedEditForm({
 
       {/* THEMES */}
       <div className="space-y-3 border-t border-zinc-800 pt-4">
-        <SectionTitle>Themes</SectionTitle>
+        <div className="flex items-center justify-between gap-2">
+          <SectionTitle>Themes</SectionTitle>
+          <InfoIconButton onClick={() => setActiveTutorial('themes')} label="Themes" />
+        </div>
         <div className="grid grid-cols-2 gap-2">
           {THEMES.map((theme) => {
             const isSelected = activeTheme.id === theme.id
@@ -429,20 +455,30 @@ export default function UnifiedEditForm({
       {/* HERO CONTENT */}
       <div className="space-y-3 border-t border-zinc-800 pt-4">
         <SectionTitle>Hero</SectionTitle>
-        <label className="block">
-          <span className={labelCls}>Title</span>
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="tapvinci-title-input"
+              className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400"
+            >
+              Title
+            </label>
+            <InfoIconButton onClick={() => setActiveTutorial('title')} label="Title" />
+          </div>
           <input
+            id="tapvinci-title-input"
             value={profile.title || ''}
             onChange={(event) => patch({ title: event.target.value })}
             className={inputCls}
             placeholder="WEB DEVELOPER | TAPVINCI FOUNDER..."
           />
-        </label>
+        </div>
 
         <Field
           label="Bio"
           visible={profile.show_bio !== false}
           onToggle={() => toggleProfileFlag('show_bio')}
+          onInfo={() => setActiveTutorial('bio')}
           hint="Shown under your title."
         >
           <textarea
@@ -458,6 +494,7 @@ export default function UnifiedEditForm({
           label="About Me"
           visible={profile.show_about !== false}
           onToggle={() => toggleProfileFlag('show_about')}
+          onInfo={() => setActiveTutorial('about')}
           hint="Shown as its own section below Let's Connect."
         >
           <textarea
@@ -478,11 +515,17 @@ export default function UnifiedEditForm({
               The tap counter and daily streak pills under your name.
             </p>
           </div>
-          <VisibilityToggle
-            visible={profile.show_stats !== false}
-            onToggle={() => toggleProfileFlag('show_stats')}
-            label="Stats"
-          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <InfoIconButton
+              onClick={() => setActiveTutorial('stats')}
+              label="Stats (Taps + Streak)"
+            />
+            <VisibilityToggle
+              visible={profile.show_stats !== false}
+              onToggle={() => toggleProfileFlag('show_stats')}
+              label="Stats"
+            />
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
@@ -504,11 +547,17 @@ export default function UnifiedEditForm({
               Show the blue verified checkmark badge next to your name.
             </p>
           </div>
-          <VisibilityToggle
-            visible={profile.show_verified_badge !== false}
-            onToggle={() => toggleProfileFlag('show_verified_badge')}
-            label="Verified Blue Check"
-          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <InfoIconButton
+              onClick={() => setActiveTutorial('verified')}
+              label="Verified Blue Check"
+            />
+            <VisibilityToggle
+              visible={profile.show_verified_badge !== false}
+              onToggle={() => toggleProfileFlag('show_verified_badge')}
+              label="Verified Blue Check"
+            />
+          </div>
         </div>
 
       </div>
@@ -532,6 +581,7 @@ export default function UnifiedEditForm({
             label="School"
             visible={profile.show_school !== false}
             onToggle={() => toggleProfileFlag('show_school')}
+            onInfo={() => setActiveTutorial('school')}
           >
             <input
               value={profile.school || ''}
@@ -544,6 +594,7 @@ export default function UnifiedEditForm({
             label="Year Level"
             visible={profile.show_year_level !== false}
             onToggle={() => toggleProfileFlag('show_year_level')}
+            onInfo={() => setActiveTutorial('year_level')}
           >
             <input
               value={profile.year_level || ''}
@@ -558,6 +609,7 @@ export default function UnifiedEditForm({
           label="Course"
           visible={profile.show_course !== false}
           onToggle={() => toggleProfileFlag('show_course')}
+          onInfo={() => setActiveTutorial('course')}
         >
           <input
             value={profile.course || ''}
@@ -566,11 +618,27 @@ export default function UnifiedEditForm({
             placeholder="e.g. BS Computer Science"
           />
         </Field>
+      </div>
+
+      {/* NOW PLAYING / MUSIC */}
+      <div className="space-y-3 border-t border-zinc-800 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <SectionTitle>
+            <span className="inline-flex items-center gap-2">
+              <i className="fa-solid fa-music" />
+              Now Playing / Music
+            </span>
+          </SectionTitle>
+        </div>
+        <p className="text-[11px] text-zinc-500">
+          Add a Spotify track or YouTube song to play directly on your card. Use Show / Hide to control what is public.
+        </p>
 
         <Field
           label="Spotify Link"
           visible={profile.show_spotify !== false}
           onToggle={() => toggleProfileFlag('show_spotify')}
+          onInfo={() => setActiveTutorial('spotify')}
           hint="Paste a track, album, or playlist link. It appears on your public card."
         >
           <input
@@ -591,6 +659,7 @@ export default function UnifiedEditForm({
           label="YouTube Link (Full Song)"
           visible={profile.show_youtube !== false}
           onToggle={() => toggleProfileFlag('show_youtube')}
+          onInfo={() => setActiveTutorial('youtube')}
           hint="Paste a YouTube song link for full-track playback. Spotify shows first, YouTube second."
         >
           <input
@@ -610,7 +679,10 @@ export default function UnifiedEditForm({
 
       {/* GALLERY */}
       <div className="space-y-2 border-t border-zinc-800 pt-4">
-        <SectionTitle>Gallery</SectionTitle>
+        <div className="flex items-center justify-between gap-2">
+          <SectionTitle>Gallery</SectionTitle>
+          <InfoIconButton onClick={() => setActiveTutorial('gallery')} label="Gallery" />
+        </div>
         <div
           onDragOver={(event) => {
             event.preventDefault()
@@ -669,9 +741,12 @@ export default function UnifiedEditForm({
 
       {/* SOCIAL LINKS */}
       <div className="space-y-3 border-t border-zinc-800 pt-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <SectionTitle>Social Links</SectionTitle>
-          <span className="rounded-full bg-zinc-800 px-2 py-1 text-[10px]">{activeSocialCount} visible</span>
+          <div className="flex items-center gap-1.5">
+            <InfoIconButton onClick={() => setActiveTutorial('socials')} label="Social Links" />
+            <span className="rounded-full bg-zinc-800 px-2 py-1 text-[10px]">{activeSocialCount} visible</span>
+          </div>
         </div>
         <p className="text-[11px] text-zinc-500">
           👁 Show = visible, 🙈 Hide = hidden but saved. Order matches Live Preview.
@@ -731,6 +806,7 @@ export default function UnifiedEditForm({
             label="Phone"
             visible={profile.show_phone !== false}
             onToggle={() => toggleProfileFlag('show_phone')}
+            onInfo={() => setActiveTutorial('phone')}
           >
             <input
               value={profile.phone || ''}
@@ -746,6 +822,7 @@ export default function UnifiedEditForm({
             label="Email"
             visible={profile.show_email !== false}
             onToggle={() => toggleProfileFlag('show_email')}
+            onInfo={() => setActiveTutorial('email')}
           >
             <input
               value={profile.email || ''}
@@ -761,6 +838,7 @@ export default function UnifiedEditForm({
             label="Address"
             visible={profile.show_address !== false}
             onToggle={() => toggleProfileFlag('show_address')}
+            onInfo={() => setActiveTutorial('address')}
           >
             <input
               value={profile.address || ''}
@@ -775,6 +853,7 @@ export default function UnifiedEditForm({
             label="Google Maps Link"
             visible={mapsVisible}
             onToggle={() => toggleVisibility('google_maps')}
+            onInfo={() => setActiveTutorial('google_maps')}
             hint={
               mapsVisible
                 ? '✅ Google Maps button visible on your card.'
@@ -794,13 +873,19 @@ export default function UnifiedEditForm({
 
       {/* PAYMENT QR CODES */}
       <div className="space-y-4 border-t border-zinc-800 pt-6">
-        <div>
-          <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[1px] text-zinc-400">
-            <i className="fa-solid fa-qrcode text-[#D4AF37]" /> Payment QR Codes (for your customers)
-          </p>
-          <p className="mt-1 text-[11px] text-zinc-500">
-            Upload your GCash / Maya QR so your customers can pay you.
-          </p>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[1px] text-zinc-400">
+              <i className="fa-solid fa-qrcode text-[#D4AF37]" /> Payment QR Codes (for your customers)
+            </p>
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Upload your GCash / Maya QR so your customers can pay you.
+            </p>
+          </div>
+          <InfoIconButton
+            onClick={() => setActiveTutorial('payment_qr')}
+            label="Payment QR Codes"
+          />
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -938,6 +1023,7 @@ export default function UnifiedEditForm({
           label="Views Counter"
           visible={profile.show_views !== false}
           onToggle={() => toggleProfileFlag('show_views')}
+          onInfo={() => setActiveTutorial('views')}
           hint={`${profile.views || 0} ${
             profile.views === 1 ? 'view' : 'views'
           } in your public footer.`}
@@ -965,6 +1051,12 @@ export default function UnifiedEditForm({
       >
         {saving ? 'Saving...' : isAdminAccount ? 'Save Profile' : 'Save Profile'}
       </button>
+
+      {/* FIELD TUTORIAL POPUP */}
+      <FieldTutorialModal
+        topic={activeTutorial}
+        onClose={() => setActiveTutorial(null)}
+      />
     </div>
   )
 }

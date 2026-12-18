@@ -1088,7 +1088,10 @@ export default function TaplyTemplate({
                 )}
 
                 {showBio && (
-                  <div className="taply-bio" style={{ marginTop: showStats ? '20px' : '24px' }}>
+                  <div
+                    className="taply-bio"
+                    style={{ marginTop: showStats ? '16px' : '20px', marginBottom: 0 }}
+                  >
                     {localProfile.bio}
                   </div>
                 )}
@@ -1097,7 +1100,11 @@ export default function TaplyTemplate({
                   <a
                     href="#socials"
                     className="taply-primary-btn"
-                    style={{ ...primaryBtnStyle, marginTop: '16px', display: 'inline-flex' }}
+                    style={{
+                      ...primaryBtnStyle,
+                      marginTop: showBio ? '14px' : '16px',
+                      display: 'inline-flex',
+                    }}
                   >
                     Let&apos;s Connect ↓
                   </a>

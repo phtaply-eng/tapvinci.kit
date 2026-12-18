@@ -54,19 +54,44 @@ export function VisibilityToggle({
 }
 
 /**
- * Label row + optional visibility pill + field body. Use this for every
+ * Neutral info button (`i`) that opens a short visual tutorial for a field.
+ */
+export function InfoIconButton({
+  onClick,
+  label,
+}: {
+  onClick: () => void
+  label: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`How ${label} works`}
+      title={`See what ${label} does`}
+      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-zinc-600/80 bg-zinc-800/90 text-[10px] font-bold text-zinc-300 transition hover:border-zinc-400 hover:bg-zinc-700 hover:text-white"
+    >
+      i
+    </button>
+  )
+}
+
+/**
+ * Label row + optional info button / visibility pill + field body. Use this for every
  * toggleable field so spacing and typography stay identical.
  */
 export function Field({
   label,
   visible,
   onToggle,
+  onInfo,
   hint,
   children,
 }: {
   label: string
   visible?: boolean
   onToggle?: () => void
+  onInfo?: () => void
   hint?: ReactNode
   children: ReactNode
 }) {
@@ -74,8 +99,13 @@ export function Field({
     <div>
       <div className="flex items-center justify-between gap-2">
         <span className={labelCls}>{label}</span>
-        {onToggle && typeof visible === 'boolean' && (
-          <VisibilityToggle visible={visible} onToggle={onToggle} label={label} />
+        {(onInfo || (onToggle && typeof visible === 'boolean')) && (
+          <div className="mb-1.5 flex items-center gap-1.5">
+            {onInfo && <InfoIconButton onClick={onInfo} label={label} />}
+            {onToggle && typeof visible === 'boolean' && (
+              <VisibilityToggle visible={visible} onToggle={onToggle} label={label} />
+            )}
+          </div>
         )}
       </div>
       {children}
