@@ -31,6 +31,7 @@ export const DEFAULT_VISIBLE: Record<string, boolean> = {
   snapchat: true,
   website: true,
   google_maps: true,
+  gallery_views: true,
   floating_music: true,
   call: true,
   text: true,

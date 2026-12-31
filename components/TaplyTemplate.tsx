@@ -14,6 +14,7 @@ import { getStreakCount, getTapCount, getVisibleEducation } from '../lib/profile
 import { resolveProfileTheme } from '../lib/profile-config'
 import { isProfileOwner } from '../lib/profile-ownership'
 import { isOptimizableImageSrc } from '../lib/image-utils'
+import { formatCompactCount, sanitizeGalleryViews } from '../lib/gallery-utils'
 import { createClient } from '../lib/supabase-browser'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
@@ -23,6 +24,36 @@ import { resetMyViewsAction } from '@/app/actions'
 import { type AuthChangeEvent } from '@supabase/supabase-js'
 
 const EditDrawer = dynamic(() => import('@/components/EditDrawer'), { ssr: false })
+
+function GalleryViewsPill({
+  views,
+  lightbox = false,
+}: {
+  views: number
+  lightbox?: boolean
+}) {
+  return (
+    <span
+      className={`taply-gallery-views-pill ${lightbox ? 'is-lightbox' : ''}`}
+      aria-label={`${views} photo views`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="taply-gallery-views-icon"
+        aria-hidden="true"
+      >
+        <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+      <span>{formatCompactCount(views)}</span>
+    </span>
+  )
+}
 
 export default function TaplyTemplate({
   profile,
@@ -272,8 +303,12 @@ export default function TaplyTemplate({
 
   const gallery = (localProfile.gallery || [])
     .map((item: any) => {
-      if (typeof item === 'string') return { src: item, alt: 'Gallery' }
-      return { src: item.src, alt: item.alt || 'Gallery' }
+      if (typeof item === 'string') return { src: item, alt: 'Gallery', views: 0 }
+      return {
+        src: item.src,
+        alt: item.alt || 'Gallery',
+        views: sanitizeGalleryViews(item.views),
+      }
     })
     .filter((g: any) => g.src)
 
@@ -282,10 +317,11 @@ export default function TaplyTemplate({
   const socialsVisible = localProfile.socials_visible || {}
 
   const isVisible = (key: string) => {
-    if (key === 'floating_music') return socialsVisible[key] !== false
+    if (key === 'floating_music' || key === 'gallery_views') return socialsVisible[key] !== false
     if (socialsVisible[key] === false) return false
     return !!socials[key]
   }
+  const showGalleryViews = isVisible('gallery_views')
 
   const socialButtons: Array<{ id: string; href: string; icon: string; label: string }> = []
   if (isVisible('facebook')) socialButtons.push({ id: 'facebook', href: socials.facebook, icon: 'fa-facebook-f', label: 'Facebook' })
@@ -361,12 +397,91 @@ export default function TaplyTemplate({
   }
   const th = getTheme()
 
+  const trackedGallerySetRef = useRef<Set<number>>(new Set())
+
+  const trackGalleryPhotoView = useCallback(
+    (index: number) => {
+      if (isLivePreview) return
+      const target = gallery[index]
+      const uname = String(localProfile.username || '').trim().toLowerCase()
+      if (!target || !uname) return
+
+      const sessionKey = `tapvinci_gv:${uname}:${index}`
+      let alreadyViewed = trackedGallerySetRef.current.has(index)
+      if (!alreadyViewed) {
+        try {
+          alreadyViewed = sessionStorage.getItem(sessionKey) === '1'
+        } catch {
+          alreadyViewed = false
+        }
+      }
+      if (alreadyViewed) return
+
+      trackedGallerySetRef.current.add(index)
+      try {
+        sessionStorage.setItem(sessionKey, '1')
+      } catch {
+        // Ignore restricted storage contexts; trackedGallerySetRef still dedups this session.
+      }
+
+      setLocalProfile((prev: any) => {
+        const prevGallery = Array.isArray(prev?.gallery) ? prev.gallery : []
+        if (index < 0 || index >= prevGallery.length) return prev
+        const updatedGallery = prevGallery.map((g: any, idx: number) => {
+          if (idx !== index) return g
+          if (typeof g === 'string') {
+            return { src: g, alt: 'Gallery', views: 1 }
+          }
+          return { ...g, views: sanitizeGalleryViews(g?.views) + 1 }
+        })
+        return { ...prev, gallery: updatedGallery }
+      })
+
+      void fetch('/api/track-gallery-view', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: uname,
+          imageIndex: index,
+          imageUrl: target.src,
+        }),
+        keepalive: true,
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.ok && typeof data.views === 'number') {
+            const syncedIdx =
+              typeof data.imageIndex === 'number' ? data.imageIndex : index
+            setLocalProfile((prev: any) => {
+              const prevGallery = Array.isArray(prev?.gallery) ? prev.gallery : []
+              if (syncedIdx < 0 || syncedIdx >= prevGallery.length) return prev
+              return {
+                ...prev,
+                gallery: prevGallery.map((g: any, idx: number) => {
+                  if (idx !== syncedIdx) return g
+                  if (typeof g === 'string') {
+                    return { src: g, alt: 'Gallery', views: data.views }
+                  }
+                  return { ...g, views: data.views }
+                }),
+              }
+            })
+          }
+        })
+        .catch(() => {
+          // Keep optimistic count silently if background request fails
+        })
+    },
+    [gallery, isLivePreview, localProfile.username]
+  )
+
   const openLightbox = (index: number) => {
     setLightboxIndex(index)
     setLightboxOpen(true)
     setZoom(1)
     setPan({ x: 0, y: 0 })
     document.body.style.overflow = 'hidden'
+    trackGalleryPhotoView(index)
   }
   const closeLightbox = () => {
     setLightboxOpen(false)
@@ -375,14 +490,18 @@ export default function TaplyTemplate({
     document.body.style.overflow = ''
   }
   const nextImage = () => {
-    setLightboxIndex((prev) => (prev + 1) % gallery.length)
+    const nextIdx = (lightboxIndex + 1) % gallery.length
+    setLightboxIndex(nextIdx)
     setZoom(1)
     setPan({ x: 0, y: 0 })
+    trackGalleryPhotoView(nextIdx)
   }
   const prevImage = () => {
-    setLightboxIndex((prev) => (prev - 1 + gallery.length) % gallery.length)
+    const prevIdx = (lightboxIndex - 1 + gallery.length) % gallery.length
+    setLightboxIndex(prevIdx)
     setZoom(1)
     setPan({ x: 0, y: 0 })
+    trackGalleryPhotoView(prevIdx)
   }
   const handleZoomIn = () => setZoom((z) => Math.min(z + 0.5, 4))
   const handleZoomOut = () =>
@@ -583,6 +702,10 @@ export default function TaplyTemplate({
                 onClick={() => openLightbox(currentGalleryIndex)}
                 unoptimized={!isOptimizableImageSrc(gallery[currentGalleryIndex].src)}
               />
+
+              {showGalleryViews && (
+                <GalleryViewsPill views={gallery[currentGalleryIndex].views} />
+              )}
               
               {/* Dots Indicator - FIXED TYPES HERE */}
               {gallery.length > 1 && (
@@ -632,6 +755,7 @@ export default function TaplyTemplate({
                     className="object-cover transition-transform duration-300 group-hover:scale-105"
                     unoptimized={!isOptimizableImageSrc(item.src)}
                   />
+                  {showGalleryViews && <GalleryViewsPill views={item.views} />}
                 </button>
               ))}
             </div>
@@ -1531,6 +1655,9 @@ export default function TaplyTemplate({
                   draggable={false}
                   unoptimized={!isOptimizableImageSrc(gallery[lightboxIndex].src)}
                 />
+                {showGalleryViews && (
+                  <GalleryViewsPill views={gallery[lightboxIndex].views} lightbox />
+                )}
               </div>
               {gallery.length > 1 && (
                 <>
@@ -1605,7 +1732,10 @@ export default function TaplyTemplate({
                     width={56}
                     height={56}
                     loading="lazy"
-                    onClick={() => setLightboxIndex(i)}
+                    onClick={() => {
+                      setLightboxIndex(i)
+                      trackGalleryPhotoView(i)
+                    }}
                     className={`h-14 w-14 flex-shrink-0 cursor-pointer rounded-lg border-2 object-cover ${
                       i === lightboxIndex ? '' : 'border-transparent opacity-60'
                     }`}

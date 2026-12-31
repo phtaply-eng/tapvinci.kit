@@ -10,6 +10,7 @@ import {
   type PaymentQrEntry,
   type TapVinciPaymentMethod,
 } from '@/lib/payment-qr-config'
+import { mergeGalleryWithExistingViews } from '@/lib/gallery-utils'
 
 const CARD_PREFIX = 'TAPV'
 // The cards_tier_check constraint only allows 'student' or 'professional'.
@@ -863,6 +864,18 @@ export async function updateOrderAction(
 
   try {
     const admin = auth.admin
+    if ('gallery' in patch) {
+      const { data: currentGalleryRow } = await admin
+        .from('profiles')
+        .select('gallery')
+        .eq('id', id)
+        .maybeSingle()
+      patch.gallery = mergeGalleryWithExistingViews(
+        patch.gallery,
+        (currentGalleryRow as { gallery?: unknown } | null)?.gallery
+      )
+    }
+
     let { data, error } = await admin
       .from('profiles')
       .update(patch)

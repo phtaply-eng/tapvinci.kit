@@ -6,6 +6,7 @@ import { isDemoProfile } from '@/lib/admin-helpers'
 import { findLinkedPhysicalCard } from '@/lib/claim-card'
 import { pickPrimaryOwnedProfile } from '@/lib/profile-ownership'
 import { sendAdminProfileNotification } from '@/lib/admin-notifications'
+import { mergeGalleryWithExistingViews, normalizeGalleryItems } from '@/lib/gallery-utils'
 
 export type SupabaseErrorInfo = {
   code?: string | null
@@ -224,6 +225,9 @@ export async function saveDashboardProfileAction(input: {
         owner_id: existingRow?.owner_id || user.id,
         username: fixedUsername,
       }
+      if ('gallery' in rest) {
+        updatePayload.gallery = mergeGalleryWithExistingViews(rest.gallery, existingRow?.gallery)
+      }
       if (profileHasCard) {
         updatePayload.payment_status = 'paid'
         updatePayload.is_active = true
@@ -299,6 +303,9 @@ export async function saveDashboardProfileAction(input: {
         package: profileHasCard ? 'card' : input.initialPlanTier,
         plan_tier: profileHasCard ? 'card' : input.initialPlanTier,
         fulfillment: profileHasCard ? 'completed' : 'pending',
+      }
+      if ('gallery' in rest) {
+        insertPayload.gallery = normalizeGalleryItems(rest.gallery)
       }
       if (profileHasCard) {
         insertPayload.paid_at = nowIso
@@ -644,7 +651,7 @@ export async function submitCompleteProfileOrderAction(input: {
 
   const { data: existingRows } = await supabase
     .from('profiles')
-    .select('id, owner_id, username, is_admin, card_code, paid_at')
+    .select('id, owner_id, username, is_admin, card_code, paid_at, gallery')
     .or(`id.eq.${user.id},owner_id.eq.${user.id}`)
     .order('created_at', { ascending: true })
     .limit(20)
@@ -657,10 +664,15 @@ export async function submitCompleteProfileOrderAction(input: {
           is_admin?: boolean | null
           card_code?: string | null
           paid_at?: string | null
+          gallery?: unknown
         }[]
       | null) || null,
     user.id
   )
+
+  if ('gallery' in rest) {
+    rest.gallery = mergeGalleryWithExistingViews(rest.gallery, existingRow?.gallery)
+  }
 
   const cardCheck = await findLinkedPhysicalCard({
     supabase,

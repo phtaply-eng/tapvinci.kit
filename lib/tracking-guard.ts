@@ -9,7 +9,7 @@ const BOT_UA_PATTERN =
 const DEDUP_WINDOW_SECONDS = 30 * 60 // 30 minutes
 const MAX_EVENTS_PER_IP_WINDOW = 10
 
-function isLikelyBot(req: Request): boolean {
+export function isLikelyBot(req: Request): boolean {
   const ua = req.headers.get('user-agent') || ''
   if (!ua.trim()) return true
   if (BOT_UA_PATTERN.test(ua)) return true

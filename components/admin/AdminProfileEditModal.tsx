@@ -20,7 +20,7 @@ import {
   uploadAdminImageAction,
 } from '@/app/admin/actions'
 
-type GalleryItem = { src: string; alt?: string }
+type GalleryItem = { src: string; alt?: string; views?: number }
 type UploadKind = 'hero' | 'gallery' | 'gcash' | 'maya'
 
 const UPLOAD_OPTS: Record<UploadKind, { maxWidth: number; quality: number }> = {
@@ -34,6 +34,7 @@ const MAX_INPUT_BYTES = 20 * 1024 * 1024
 const SOCIAL_VISIBILITY_KEYS = [
   ...SOCIALS_CONFIG.map((social) => social.key),
   'google_maps',
+  'gallery_views',
   'floating_music',
 ]
 const sectionTitle = 'text-[10px] uppercase tracking-[1.5px] text-[#D4AF37] font-bold'
@@ -212,10 +213,15 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       ? profile.gallery
           .map((g: unknown): GalleryItem =>
             typeof g === 'string'
-              ? { src: g, alt: 'Gallery photo' }
+              ? { src: g, alt: 'Gallery photo', views: 0 }
               : {
                   src: (g as GalleryItem)?.src || '',
                   alt: (g as GalleryItem)?.alt || 'Gallery photo',
+                  views:
+                    typeof (g as GalleryItem)?.views === 'number' &&
+                    Number.isFinite((g as GalleryItem).views)
+                      ? Math.max(0, Math.floor(Number((g as GalleryItem).views)))
+                      : 0,
                 }
           )
           .filter((g) => Boolean(g.src))
@@ -329,7 +335,7 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
     const added: GalleryItem[] = []
     for (let i = 0; i < files.length; i++) {
       const url = await uploadProfileImage(files[i], 'gallery')
-      if (url) added.push({ src: url, alt: 'Gallery photo' })
+      if (url) added.push({ src: url, alt: 'Gallery photo', views: 0 })
     }
     setUploading(null)
     if (added.length > 0) setForm((p) => ({ ...p, gallery: [...p.gallery, ...added] }))
@@ -852,6 +858,29 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
               <p className="text-[11px] text-gray-500">
                 or click to pick from computer — multiple allowed
               </p>
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-300">
+                  Photo Views
+                </p>
+                <p className="mt-0.5 text-[10px] text-zinc-500">
+                  Show the view count pill on gallery photos (counts stay saved when hidden).
+                </p>
+              </div>
+              <VisibilityToggle
+                visible={form.socials_visible.gallery_views !== false}
+                onToggle={() =>
+                  setForm((p) => ({
+                    ...p,
+                    socials_visible: {
+                      ...p.socials_visible,
+                      gallery_views: !(p.socials_visible.gallery_views !== false),
+                    },
+                  }))
+                }
+                label="Photo Views"
+              />
             </div>
           </div>
 

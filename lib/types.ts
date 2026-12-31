@@ -1,5 +1,5 @@
 export type SocialKey = 'facebook'|'instagram'|'tiktok'|'messenger'|'linkedin'|'youtube'|'whatsapp'|'website'|'twitter'|'threads'|'snapchat'
-export type GalleryItem = { src: string; alt?: string }
+export type GalleryItem = { src: string; alt?: string; views?: number }
 
 export type ProfileReview = {
   id: string

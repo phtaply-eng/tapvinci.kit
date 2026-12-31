@@ -230,7 +230,7 @@ export default function UnifiedEditForm({
       const file = files[i]
       if (!file.type.startsWith('image/')) continue
       const url = await uploadToSupabase(file, 'gallery')
-      if (url) newItems.push({ src: url, alt: 'Gallery photo' })
+      if (url) newItems.push({ src: url, alt: 'Gallery photo', views: 0 })
     }
     setGalleryUploading(false)
     if (newItems.length > 0) {
@@ -742,7 +742,10 @@ export default function UnifiedEditForm({
                 key={index}
                 className="flex items-center justify-between rounded-lg border border-dashed border-zinc-700 bg-zinc-950/50 px-3 py-2"
               >
-                <span className="truncate text-[11px] text-zinc-400">/gallery-{index + 1}.webp</span>
+                <span className="truncate text-[11px] text-zinc-400">
+                  /gallery-{index + 1}.webp
+                  {typeof item?.views === 'number' && item.views > 0 ? ` • ${item.views} views` : ''}
+                </span>
                 <button
                   type="button"
                   onClick={() => removeGalleryItem(index)}
@@ -754,6 +757,22 @@ export default function UnifiedEditForm({
             ))}
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-300">
+              Photo Views
+            </p>
+            <p className="mt-0.5 text-[10px] text-zinc-500">
+              Show the view count pill on gallery photos while keeping total views saved.
+            </p>
+          </div>
+          <VisibilityToggle
+            visible={socialsVisible.gallery_views !== false}
+            onToggle={() => toggleVisibility('gallery_views')}
+            label="Photo Views"
+          />
+        </div>
       </div>
 
       {/* SOCIAL LINKS */}
