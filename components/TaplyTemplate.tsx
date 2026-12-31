@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useId } from 'react'
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import LoginModal from '@/components/LoginModal'
@@ -24,6 +24,32 @@ import { resetMyViewsAction } from '@/app/actions'
 import { type AuthChangeEvent } from '@supabase/supabase-js'
 
 const EditDrawer = dynamic(() => import('@/components/EditDrawer'), { ssr: false })
+
+function GoogleMapsPinSVG({ size = 14 }: { size?: number }) {
+  const clipId = useId()
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      className="shrink-0"
+      aria-hidden="true"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${clipId})`}>
+        <rect x="4" y="1.5" width="16" height="21" fill="#34A853" />
+        <path d="M4 7.8L12 10.5L7.5 17.5L4 16Z" fill="#FBBC04" />
+        <path d="M4 1.5H14.2L10.2 10.2L4 7.8Z" fill="#EA4335" />
+        <path d="M14.2 1.5H20V12.2L10.2 10.2Z" fill="#4285F4" />
+      </g>
+      <circle cx="12" cy="9" r="2.7" fill="#FFFFFF" />
+    </svg>
+  )
+}
 
 function ReviewVerifiedBadgeSVG() {
   return (
@@ -1078,14 +1104,9 @@ export default function TaplyTemplate({
             target="_blank"
             rel="noreferrer"
             aria-label="Open in Google Maps"
-            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-2 bg-white py-2 px-4 text-black shadow-sm transition-transform duration-150 active:scale-95"
-            style={{ borderColor: secondary }}
+            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border border-[#4285F4]/35 bg-white py-2 px-4 text-[#1F1F1F] shadow-[0_2px_10px_rgba(66,133,244,0.12)] transition-all duration-150 hover:border-[#4285F4]/65 active:scale-95"
           >
-            <i
-              className="fa-solid fa-location-dot text-sm shrink-0"
-              style={{ color: '#E53935' }}
-              aria-hidden="true"
-            />
+            <GoogleMapsPinSVG size={14} />
             <span className="whitespace-nowrap text-[11px] font-semibold leading-none">Google Maps</span>
           </a>
         )}
