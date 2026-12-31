@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { SingleStarSVG } from '@/components/StarRating'
 
 type Props = {
   isOpen: boolean
@@ -251,17 +252,19 @@ export default function ProfileReviewModal({
                     onMouseLeave={() => setHoverRating(0)}
                     onClick={() => setRating(star)}
                     aria-label={`Rate ${star} star${star === 1 ? '' : 's'}`}
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl border text-lg transition-transform hover:scale-105 active:scale-95 ${
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-transform hover:scale-105 active:scale-95 ${
                       isDark
                         ? 'border-white/10 bg-[#1A1A1D]'
                         : 'border-gray-200 bg-gray-50'
                     }`}
                     style={{
-                      color: star <= activeStars ? '#D4AF37' : isDark ? '#3F3F46' : '#D1D5DB',
                       borderColor: star <= activeStars ? 'rgba(212, 175, 55, 0.5)' : undefined,
                     }}
                   >
-                    ★
+                    <SingleStarSVG
+                      size={18}
+                      color={star <= activeStars ? '#D4AF37' : isDark ? '#3F3F46' : '#D1D5DB'}
+                    />
                   </button>
                 ))}
                 <span className="ml-1.5 text-xs font-bold text-[#D4AF37]">

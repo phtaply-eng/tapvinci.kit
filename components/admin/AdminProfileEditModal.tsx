@@ -31,7 +31,11 @@ const UPLOAD_OPTS: Record<UploadKind, { maxWidth: number; quality: number }> = {
 }
 const MAX_INPUT_BYTES = 20 * 1024 * 1024
 
-const SOCIAL_VISIBILITY_KEYS = [...SOCIALS_CONFIG.map((social) => social.key), 'google_maps']
+const SOCIAL_VISIBILITY_KEYS = [
+  ...SOCIALS_CONFIG.map((social) => social.key),
+  'google_maps',
+  'floating_music',
+]
 const sectionTitle = 'text-[10px] uppercase tracking-[1.5px] text-[#D4AF37] font-bold'
 
 type EditFormState = {
@@ -892,6 +896,30 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
                 </p>
               )}
             </Field>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-300">
+                  Floating Play Button
+                </p>
+                <p className="mt-0.5 text-[10px] text-zinc-500">
+                  Show the draggable floating Spotify / YouTube button on the public card.
+                </p>
+              </div>
+              <VisibilityToggle
+                visible={form.socials_visible.floating_music !== false}
+                onToggle={() =>
+                  setForm((p) => ({
+                    ...p,
+                    socials_visible: {
+                      ...p.socials_visible,
+                      floating_music: p.socials_visible.floating_music === false,
+                    },
+                  }))
+                }
+                label="Floating Play Button"
+              />
+            </div>
           </div>
 
           {/* SOCIAL LINKS */}

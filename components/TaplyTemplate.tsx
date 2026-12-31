@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import LoginModal from '@/components/LoginModal'
 import ProfileReviewModal from '@/components/ProfileReviewModal'
+import { SingleStarSVG, StarRatingSVG } from '@/components/StarRating'
 import SpotifyPlayer from '@/components/SpotifyPlayer'
 import YouTubePlayer from '@/components/YouTubePlayer'
 import { EWalletLogo } from '@/components/EWalletLogo'
@@ -281,6 +282,7 @@ export default function TaplyTemplate({
   const socialsVisible = localProfile.socials_visible || {}
 
   const isVisible = (key: string) => {
+    if (key === 'floating_music') return socialsVisible[key] !== false
     if (socialsVisible[key] === false) return false
     return !!socials[key]
   }
@@ -650,36 +652,75 @@ export default function TaplyTemplate({
       ? (approvedReviews.reduce((sum, r) => sum + Number(r.rating), 0) / reviewCount).toFixed(1)
       : null
 
-  const reviewsSection = reviewsEnabled ? (
+  const reviewsSection = reviewsEnabled && (!isLivePreview || reviewCount > 0) ? (
     <section className="taply-section" id="reviews">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <h2 style={{ color: secondary, margin: 0 }}>
-            <i className="fa-solid fa-star" style={{ color: secondary }}></i> Reviews
-          </h2>
-          {reviewCount > 0 && averageRating && (
-            <span className="taply-review-summary">
-              <span style={{ color: secondary }}>★</span> {averageRating} ({reviewCount})
-            </span>
-          )}
-        </div>
-        {!isLivePreview && localProfile.username && (
-          <button
-            type="button"
-            onClick={() => setShowReviewModal(true)}
-            className="taply-leave-review-btn"
-            style={{
-              borderColor: `${secondary}55`,
-              color: secondary,
-            }}
-          >
-            Leave a Review ★
-          </button>
+      <h2 style={{ color: secondary }}>
+        <SingleStarSVG size={12} color={secondary} /> Reviews
+      </h2>
+
+      {/* Top Summary Bento Tile */}
+      <div className="taply-bento-summary">
+        {reviewCount > 0 && averageRating ? (
+          <>
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="taply-bento-score">{averageRating}</span>
+              <div className="min-w-0 space-y-1">
+                <StarRatingSVG
+                  rating={Number(averageRating)}
+                  size={14}
+                  isDark={isDark}
+                  fillColor="#D4AF37"
+                />
+                <p className="taply-bento-sub">
+                  Based on {reviewCount} {reviewCount === 1 ? 'review' : 'reviews'}
+                </p>
+              </div>
+            </div>
+            {!isLivePreview && localProfile.username && (
+              <button
+                type="button"
+                onClick={() => setShowReviewModal(true)}
+                className="taply-bento-cta"
+                style={{
+                  borderColor: `${secondary}55`,
+                  color: secondary,
+                }}
+              >
+                Leave a Review
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="min-w-0 space-y-0.5 text-left">
+              <div className="flex items-center gap-1.5">
+                <StarRatingSVG rating={5} size={12} isDark={isDark} fillColor="#D4AF37" />
+                <span className="taply-bento-empty-title">Verified Reviews</span>
+              </div>
+              <p className="taply-bento-sub">Be the first to leave feedback</p>
+            </div>
+            {!isLivePreview && localProfile.username && (
+              <button
+                type="button"
+                onClick={() => setShowReviewModal(true)}
+                className="taply-bento-cta"
+                style={{
+                  borderColor: `${secondary}55`,
+                  color: secondary,
+                }}
+              >
+                Leave a Review
+              </button>
+            )}
+          </>
         )}
       </div>
 
+      {/* Bento Review Cards (1 = full width; 2+ = 2-col Bento on desktop, snap carousel on mobile) */}
       {reviewCount > 0 && (
-        <div className="mt-4 flex w-full snap-x snap-mandatory gap-3 overflow-x-auto pb-1.5 [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        <div
+          className={`taply-bento-grid ${reviewCount === 1 ? 'is-single' : 'is-multi'} [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]`}
+        >
           {approvedReviews.map((rev) => {
             const safeRating = Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 5)))
             const revDate = rev.created_at
@@ -690,24 +731,32 @@ export default function TaplyTemplate({
                 })
               : ''
             return (
-              <article key={rev.id} className="taply-review-card snap-start">
+              <article key={rev.id} className="taply-bento-card">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-0.5 text-[11px]" aria-label={`${safeRating} out of 5 stars`}>
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <span
-                        key={star}
-                        style={{
-                          color: star <= safeRating ? '#D4AF37' : isDark ? '#3F3F46' : '#D1D5DB',
-                        }}
-                      >
-                        ★
-                      </span>
-                    ))}
-                  </div>
-                  {revDate && <span className="taply-review-date">{revDate}</span>}
+                  <StarRatingSVG
+                    rating={safeRating}
+                    size={12}
+                    isDark={isDark}
+                    fillColor="#D4AF37"
+                  />
+                  <span className="taply-bento-quote-mark" aria-hidden="true">
+                    &ldquo;
+                  </span>
                 </div>
-                <p className="taply-review-comment">&ldquo;{rev.comment}&rdquo;</p>
-                <p className="taply-review-author">— {rev.name}</p>
+                <p className="taply-bento-quote">{rev.comment}</p>
+                <div className="taply-bento-footer">
+                  <span className="taply-bento-author">{rev.name}</span>
+                  {revDate && (
+                    <span className="taply-bento-date">
+                      <i
+                        className="fa-solid fa-circle-check text-[9px]"
+                        style={{ color: secondary }}
+                        aria-hidden="true"
+                      />
+                      {revDate}
+                    </span>
+                  )}
+                </div>
               </article>
             )
           })}
@@ -1173,7 +1222,7 @@ export default function TaplyTemplate({
                     )}
                     {reviewCount > 0 && averageRating && (
                       <a href="#reviews" className="taply-stat-pill" title={`${reviewCount} verified reviews`}>
-                        <i className="fa-solid fa-star" aria-hidden="true" />
+                        <SingleStarSVG size={11} color="#D4AF37" />
                         {averageRating} ({reviewCount})
                       </a>
                     )}
@@ -1183,7 +1232,7 @@ export default function TaplyTemplate({
                 {showBio && (
                   <div
                     className="taply-bio"
-                    style={{ marginTop: showStats ? '16px' : '20px', marginBottom: 0 }}
+                    style={{ marginTop: showStats || reviewCount > 0 ? '16px' : '20px', marginBottom: 0 }}
                   >
                     {localProfile.bio}
                   </div>
@@ -1268,7 +1317,7 @@ export default function TaplyTemplate({
                       spotifyUrl={localProfile.spotify_url}
                       accentColor={secondary}
                       compact
-                      showFloatingPill={!isLivePreview}
+                      showFloatingPill={!isLivePreview && isVisible('floating_music')}
                     />
                   )}
                   {showYouTube && (
@@ -1276,7 +1325,7 @@ export default function TaplyTemplate({
                       youtubeUrl={localProfile.youtube_url}
                       accentColor={secondary}
                       compact
-                      showFloatingPill={!isLivePreview}
+                      showFloatingPill={!isLivePreview && isVisible('floating_music')}
                     />
                   )}
                 </div>

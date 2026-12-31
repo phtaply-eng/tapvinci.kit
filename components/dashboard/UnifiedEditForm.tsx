@@ -676,6 +676,22 @@ export default function UnifiedEditForm({
             </p>
           )}
         </Field>
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-300">
+              Floating Play Button
+            </p>
+            <p className="mt-0.5 text-[10px] text-zinc-500">
+              Show the draggable floating Spotify / YouTube button on your public card.
+            </p>
+          </div>
+          <VisibilityToggle
+            visible={socialsVisible.floating_music !== false}
+            onToggle={() => toggleVisibility('floating_music')}
+            label="Floating Play Button"
+          />
+        </div>
       </div>
 
       {/* GALLERY */}
