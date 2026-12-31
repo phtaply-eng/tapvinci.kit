@@ -87,6 +87,21 @@ export default function TaplyTemplate({
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [activeTab, setActiveTab] = useState<'gcash' | 'maya'>('gcash')
   const [showReviewModal, setShowReviewModal] = useState(false)
+  const [showAllReviewsModal, setShowAllReviewsModal] = useState(false)
+
+  useEffect(() => {
+    if (!showAllReviewsModal) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowAllReviewsModal(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = prevOverflow
+    }
+  }, [showAllReviewsModal])
 
   const router = useRouter()
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false)
@@ -764,17 +779,72 @@ export default function TaplyTemplate({
       </section>
     ) : null
 
+  const INITIAL_VISIBLE_REVIEWS = 4
   const reviewsEnabled = localProfile.show_reviews !== false
   const approvedReviews = reviewsEnabled
-    ? (Array.isArray(reviews) ? reviews : []).filter(
-        (r) => r && r.approved !== false && Number(r.rating) >= 1 && Number(r.rating) <= 5
-      )
+    ? (Array.isArray(reviews) ? reviews : [])
+        .filter((r) => r && r.approved !== false && Number(r.rating) >= 1 && Number(r.rating) <= 5)
+        .sort(
+          (a, b) =>
+            new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+        )
     : []
   const reviewCount = approvedReviews.length
+  const visibleReviews = approvedReviews.slice(0, INITIAL_VISIBLE_REVIEWS)
+  const hasMoreReviews = reviewCount > INITIAL_VISIBLE_REVIEWS
   const averageRating =
     reviewCount > 0
       ? (approvedReviews.reduce((sum, r) => sum + Number(r.rating), 0) / reviewCount).toFixed(1)
       : null
+
+  const renderReviewBentoCard = (rev: ProfileReview) => {
+    const safeRating = Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 5)))
+    const showComment =
+      localProfile.show_review_comments !== false &&
+      rev.hide_comment !== true &&
+      Boolean(String(rev.comment || '').trim())
+    const revDate = rev.created_at
+      ? new Date(rev.created_at).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })
+      : ''
+    return (
+      <article
+        key={rev.id}
+        className={`taply-bento-card ${showComment ? '' : 'is-star-only'}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <StarRatingSVG
+            rating={safeRating}
+            size={showComment ? 12 : 14}
+            isDark={isDark}
+            fillColor="#D4AF37"
+          />
+          {showComment && (
+            <span className="taply-bento-quote-mark" aria-hidden="true">
+              &ldquo;
+            </span>
+          )}
+        </div>
+        {showComment && <p className="taply-bento-quote">{rev.comment}</p>}
+        <div className="taply-bento-footer">
+          <span className="taply-bento-author">{rev.name}</span>
+          {revDate && (
+            <span className="taply-bento-date">
+              <i
+                className="fa-solid fa-circle-check text-[9px]"
+                style={{ color: secondary }}
+                aria-hidden="true"
+              />
+              {revDate}
+            </span>
+          )}
+        </div>
+      </article>
+    )
+  }
 
   const reviewsSection = reviewsEnabled && (!isLivePreview || reviewCount > 0) ? (
     <section className="taply-section" id="reviews">
@@ -840,60 +910,27 @@ export default function TaplyTemplate({
         )}
       </div>
 
-      {/* Bento Review Cards (1 = full width; 2+ = 2-col Bento on desktop, snap carousel on mobile) */}
+      {/* Bento Review Cards (1 = full width; 2+ = 2-col Bento on desktop, snap carousel on mobile; capped at 4 newest) */}
       {reviewCount > 0 && (
-        <div
-          className={`taply-bento-grid ${reviewCount === 1 ? 'is-single' : 'is-multi'} [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]`}
-        >
-          {approvedReviews.map((rev) => {
-            const safeRating = Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 5)))
-            const showComment =
-              localProfile.show_review_comments !== false &&
-              rev.hide_comment !== true &&
-              Boolean(String(rev.comment || '').trim())
-            const revDate = rev.created_at
-              ? new Date(rev.created_at).toLocaleDateString(undefined, {
-                  month: 'short',
-                  day: 'numeric',
-                  year: 'numeric',
-                })
-              : ''
-            return (
-              <article
-                key={rev.id}
-                className={`taply-bento-card ${showComment ? '' : 'is-star-only'}`}
+        <>
+          <div
+            className={`taply-bento-grid ${visibleReviews.length === 1 ? 'is-single' : 'is-multi'} [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]`}
+          >
+            {visibleReviews.map((rev) => renderReviewBentoCard(rev))}
+          </div>
+
+          {hasMoreReviews && (
+            <div className="mt-3.5 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllReviewsModal(true)}
+                className="taply-bento-see-all"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <StarRatingSVG
-                    rating={safeRating}
-                    size={showComment ? 12 : 14}
-                    isDark={isDark}
-                    fillColor="#D4AF37"
-                  />
-                  {showComment && (
-                    <span className="taply-bento-quote-mark" aria-hidden="true">
-                      &ldquo;
-                    </span>
-                  )}
-                </div>
-                {showComment && <p className="taply-bento-quote">{rev.comment}</p>}
-                <div className="taply-bento-footer">
-                  <span className="taply-bento-author">{rev.name}</span>
-                  {revDate && (
-                    <span className="taply-bento-date">
-                      <i
-                        className="fa-solid fa-circle-check text-[9px]"
-                        style={{ color: secondary }}
-                        aria-hidden="true"
-                      />
-                      {revDate}
-                    </span>
-                  )}
-                </div>
-              </article>
-            )
-          })}
-        </div>
+                See all {reviewCount} reviews
+              </button>
+            </div>
+          )}
+        </>
       )}
     </section>
   ) : null
@@ -1485,6 +1522,85 @@ export default function TaplyTemplate({
         buttonGradient={themeTokens.gradient}
         buttonText={themeTokens.buttonText}
       />
+
+      {showAllReviewsModal &&
+        reviewCount > 0 &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="all-reviews-modal-title"
+            onClick={() => setShowAllReviewsModal(false)}
+            className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={
+                {
+                  '--sg-sec': secondary,
+                } as React.CSSProperties
+              }
+              className={`taply-all-reviews-surface relative flex w-full max-w-[540px] max-h-[85vh] flex-col rounded-3xl border backdrop-blur-xl transition-colors ${
+                isDark
+                  ? 'is-dark border-white/[0.09] bg-[#121214]/92 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_28px_80px_rgba(0,0,0,0.78)]'
+                  : 'is-light border-gray-900/[0.08] bg-white/95 text-gray-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_24px_70px_rgba(0,0,0,0.14)]'
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between gap-4 border-b px-6 py-5 ${
+                  isDark ? 'border-white/[0.08]' : 'border-gray-900/[0.08]'
+                }`}
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  {averageRating && (
+                    <span className="taply-bento-score">{averageRating}</span>
+                  )}
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <h3
+                        id="all-reviews-modal-title"
+                        className="text-sm font-bold tracking-tight"
+                      >
+                        All Reviews
+                      </h3>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {averageRating && (
+                        <StarRatingSVG
+                          rating={Number(averageRating)}
+                          size={14}
+                          isDark={isDark}
+                          fillColor="#D4AF37"
+                        />
+                      )}
+                      <span className="taply-bento-sub">
+                        Based on {reviewCount} {reviewCount === 1 ? 'review' : 'reviews'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAllReviewsModal(false)}
+                  aria-label="Close all reviews"
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs transition ${
+                    isDark
+                      ? 'border-white/10 bg-white/[0.05] text-zinc-400 hover:bg-white/[0.1] hover:text-white'
+                      : 'border-gray-200 bg-gray-100/80 text-gray-500 hover:bg-gray-200/80 hover:text-gray-900'
+                  }`}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-5 py-5 space-y-3">
+                {approvedReviews.map((rev) => renderReviewBentoCard(rev))}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {showPaymentModal &&
         (gcashQR || mayaQR) &&
