@@ -185,17 +185,69 @@ body {
 .taply-footer .taply-footer-credit { color: var(--sg-sec, #D4AF37); font-weight: 600; text-decoration: none; transition: color .2s, filter .2s, text-decoration-color .2s; }
 .taply-footer .taply-footer-credit:hover { color: var(--sg-sec, #E8C766); filter: brightness(1.12); text-decoration: underline; text-underline-offset: 2px; }
 
+.taply-top-pill {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 14, 16, 0.56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 22px rgba(0, 0, 0, 0.34);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-decoration: none;
+  transition: transform 0.18s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+.taply-top-pill:hover {
+  transform: scale(1.03);
+  background: rgba(14, 14, 16, 0.72);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+.taply-gold-wrapper.light-mode .taply-top-pill {
+  border-color: rgba(17, 24, 39, 0.1);
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 6px 18px rgba(0, 0, 0, 0.1);
+  color: #111827;
+}
+.taply-gold-wrapper.light-mode .taply-top-pill:hover {
+  background: rgba(255, 255, 255, 0.96);
+}
+
 .taply-theme-toggle {
   position: absolute; top: 16px; right: 16px; z-index: 10;
   width: 36px; height: 36px; border-radius: 50%;
-  background: rgba(0,0,0,0.6); backdrop-filter: blur(12px);
-  border: 1px solid rgba(255,255,255,0.15); color: #fff;
+  background: rgba(14, 14, 16, 0.56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 22px rgba(0, 0, 0, 0.34);
+  color: #fff;
   display: flex; align-items: center; justify-content: center;
-  cursor: pointer; transition: transform .2s, background .2s; font-size: 14px;
+  cursor: pointer; transition: transform .2s, background .2s, border-color .2s; font-size: 14px;
 }
-.taply-theme-toggle:hover { transform: scale(1.05); background: rgba(0,0,0,0.8); }
+.taply-theme-toggle:hover {
+  transform: scale(1.05);
+  background: rgba(14, 14, 16, 0.72);
+  border-color: rgba(255, 255, 255, 0.26);
+}
 .taply-gold-wrapper.light-mode .taply-theme-toggle {
-  background: rgba(255,255,255,0.9); border: 1px solid #e2e8f0; color: #0f172a; box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(17, 24, 39, 0.1);
+  color: #111827;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 6px 18px rgba(0, 0, 0, 0.1);
+}
+.taply-gold-wrapper.light-mode .taply-theme-toggle:hover {
+  background: rgba(255, 255, 255, 0.96);
 }
 .taply-toast {
   position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 10000;
@@ -352,35 +404,64 @@ body {
 .taply-secondary-pills .taply-action-btn.small.google-maps .ico { color: #E53935 !important; }
 
 /* ========== UNIFIED PROFILE UI ========== */
-.taply-stat-pills {
-  display: flex;
+.taply-hero-glass-bar {
+  display: inline-flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin: -4px auto 4px;
+  gap: 9px;
+  max-width: 100%;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 8px 24px rgba(0, 0, 0, 0.24);
+  color: rgba(255, 255, 255, 0.92);
 }
-.taply-stat-pill {
+.taply-hero-glass-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--sg-sec, #D4AF37) 30%, transparent);
-  background: color-mix(in srgb, var(--sg-sec, #D4AF37) 10%, transparent);
-  color: var(--sg-sec, #E8C766);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
 }
-.taply-stat-pill i { font-size: 10px; color: #D4AF37; }
-.taply-stat-pill-fire {
-  border-color: color-mix(in srgb, var(--sg-sec, #D4AF37) 30%, transparent);
-  background: color-mix(in srgb, var(--sg-sec, #D4AF37) 10%, transparent);
-  color: var(--sg-sec, #E8C766);
+.taply-hero-glass-link {
+  transition: opacity 0.18s ease, color 0.18s ease;
 }
-.taply-stat-pill-fire i { color: #f97316; }
+.taply-hero-glass-link:hover {
+  opacity: 0.85;
+  color: var(--sg-sec, #D4AF37);
+}
+.taply-hero-glass-divider {
+  width: 1px;
+  height: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+}
+
+.taply-bento-about {
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(18, 18, 20, 0.78);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.22);
+  padding: 15px 16px;
+}
+.taply-bento-about p {
+  font-size: 13px !important;
+  line-height: 1.65 !important;
+  color: var(--body) !important;
+  margin: 0 !important;
+}
 
 .taply-education-card {
   border-radius: 18px;
@@ -443,31 +524,19 @@ body {
   overflow-wrap: anywhere;
 }
 
-.taply-gold-wrapper.light-mode .taply-stat-pill {
-  border-color: color-mix(in srgb, var(--sg-sec, #8a6d1f) 30%, transparent);
-  background: color-mix(in srgb, var(--sg-sec, #8a6d1f) 10%, transparent);
-  color: var(--sg-sec, #8a6d1f);
+.taply-gold-wrapper.light-mode .taply-hero-glass-bar {
+  border-color: rgba(17, 24, 39, 0.09);
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 4px 16px rgba(0, 0, 0, 0.06);
+  color: #18181b;
 }
-.taply-gold-wrapper.light-mode .taply-stat-pill-fire {
-  border-color: color-mix(in srgb, var(--sg-sec, #8a6d1f) 30%, transparent);
-  background: color-mix(in srgb, var(--sg-sec, #8a6d1f) 10%, transparent);
-  color: var(--sg-sec, #8a6d1f);
+.taply-gold-wrapper.light-mode .taply-hero-glass-divider {
+  background: rgba(17, 24, 39, 0.12);
 }
-.taply-gold-wrapper:not(.light-mode)[data-theme="gold"] .taply-stat-pill,
-.taply-gold-wrapper:not(.light-mode)[data-theme="green"] .taply-stat-pill {
-  color: #E8C766;
-}
-.taply-gold-wrapper:not(.light-mode)[data-theme="gold"] .taply-stat-pill-fire,
-.taply-gold-wrapper:not(.light-mode)[data-theme="green"] .taply-stat-pill-fire {
-  border-color: rgba(249, 115, 22, 0.28);
-  background: rgba(249, 115, 22, 0.08);
-  color: #F5D77A;
-}
-.taply-gold-wrapper.light-mode[data-theme="gold"] .taply-stat-pill-fire,
-.taply-gold-wrapper.light-mode[data-theme="green"] .taply-stat-pill-fire {
-  border-color: rgba(234, 88, 12, 0.25);
-  background: rgba(234, 88, 12, 0.08);
-  color: #c2410c;
+.taply-gold-wrapper.light-mode .taply-bento-about {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(17, 24, 39, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 18px rgba(0, 0, 0, 0.05);
 }
 .taply-gold-wrapper.light-mode .taply-education-card {
   background: linear-gradient(135deg, color-mix(in srgb, var(--sg-sec, #D4AF37) 10%, transparent), rgba(255, 255, 255, 0.90));

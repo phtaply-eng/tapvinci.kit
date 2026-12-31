@@ -1006,63 +1006,69 @@ export default function TaplyTemplate({
       {/* ──────────────────────────────────────────────── */}
       {/* ROW 1 — Call / Text / Email · downsized squircle */}
       {/* ──────────────────────────────────────────────── */}
-      <div className="mt-4 grid grid-cols-3 gap-3">
-        {localProfile.phone && (
-          <>
+      {(visiblePhone || visibleEmail) && (
+        <div className="mt-4 grid grid-cols-3 gap-3">
+          {visiblePhone && (
+            <>
+              <a
+                href={`tel:${String(visiblePhone).replace(/[^\d+]/g, '')}`}
+                aria-label="Call"
+                className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
+              >
+                <i
+                  className="fa-solid fa-phone text-xl transition-transform duration-200 group-hover:scale-110"
+                  style={{ color: secondary }}
+                  aria-hidden="true"
+                />
+                <span className="text-[11px] font-semibold tracking-wide text-gray-300">
+                  Call
+                </span>
+              </a>
+
+              <a
+                href={`sms:${String(visiblePhone).replace(/[^\d+]/g, '')}`}
+                aria-label="Text"
+                className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
+              >
+                <i
+                  className="fa-solid fa-comment-sms text-xl transition-transform duration-200 group-hover:scale-110"
+                  style={{ color: secondary }}
+                  aria-hidden="true"
+                />
+                <span className="text-[11px] font-semibold tracking-wide text-gray-300">
+                  Text
+                </span>
+              </a>
+            </>
+          )}
+
+          {visibleEmail && (
             <a
-              href={`tel:${String(localProfile.phone).replace(/[^\d+]/g, '')}`}
-              aria-label="Call"
+              href={`mailto:${visibleEmail}`}
+              aria-label="Email"
               className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
             >
               <i
-                className="fa-solid fa-phone text-xl transition-transform duration-200 group-hover:scale-110"
+                className="fa-solid fa-envelope text-xl transition-transform duration-200 group-hover:scale-110"
                 style={{ color: secondary }}
                 aria-hidden="true"
               />
               <span className="text-[11px] font-semibold tracking-wide text-gray-300">
-                Call
+                Email
               </span>
             </a>
-
-            <a
-              href={`sms:${String(localProfile.phone).replace(/[^\d+]/g, '')}`}
-              aria-label="Text"
-              className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
-            >
-              <i
-                className="fa-solid fa-comment-sms text-xl transition-transform duration-200 group-hover:scale-110"
-                style={{ color: secondary }}
-                aria-hidden="true"
-              />
-              <span className="text-[11px] font-semibold tracking-wide text-gray-300">
-                Text
-              </span>
-            </a>
-          </>
-        )}
-
-        {localProfile.email && (
-          <a
-            href={`mailto:${localProfile.email}`}
-            aria-label="Email"
-            className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
-          >
-            <i
-              className="fa-solid fa-envelope text-xl transition-transform duration-200 group-hover:scale-110"
-              style={{ color: secondary }}
-              aria-hidden="true"
-            />
-            <span className="text-[11px] font-semibold tracking-wide text-gray-300">
-              Email
-            </span>
-          </a>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* ──────────────────────────────────────────────── */}
       {/* ROW 2 — Maps / Save / Pay / Share · scrollable   */}
       {/* ──────────────────────────────────────────────── */}
-      <div className="mt-3 flex w-full flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+      <div
+        className={`${
+          visiblePhone || visibleEmail ? 'mt-3' : 'mt-4'
+        } flex w-full flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]`}
+      >
         {(localProfile.mapsLink || localProfile.address) && mapsVisible && (
           <a
             href={
@@ -1289,10 +1295,10 @@ export default function TaplyTemplate({
               <Link
                 href="/"
                 aria-label="Back to TapVinci home"
-                className="absolute left-4 top-4 z-50 inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/60 px-3.5 py-2 text-xs font-bold tracking-wider text-white shadow-lg backdrop-blur-md"
+                className="taply-top-pill"
               >
                 <i className="fa-solid fa-house text-[11px]" aria-hidden="true" />
-                HOME
+                <span>HOME</span>
               </Link>
             )}
 
@@ -1396,33 +1402,76 @@ export default function TaplyTemplate({
                   }}
                 />
 
-                {(showStats || reviewCount > 0) && (
-                  <div className="taply-stat-pills" aria-label="Card activity">
-                    {showStats && (
-                      <>
-                        <span className="taply-stat-pill">
-                          <i className="fa-solid fa-hand-pointer" aria-hidden="true" />
-                          {taps} {taps === 1 ? 'tap' : 'taps'}
-                        </span>
-                        <span className="taply-stat-pill taply-stat-pill-fire">
-                          <i className="fa-solid fa-fire" aria-hidden="true" />
-                          {streak} day streak
-                        </span>
-                      </>
-                    )}
-                    {reviewCount > 0 && averageRating && (
-                      <a href="#reviews" className="taply-stat-pill" title={`${reviewCount} verified reviews`}>
-                        <SingleStarSVG size={11} color="#D4AF37" />
-                        {averageRating} ({reviewCount})
-                      </a>
-                    )}
+                {(showStats || (reviewCount > 0 && Boolean(averageRating))) && (
+                  <div className="mt-2.5 mb-1 flex justify-center">
+                    <div className="taply-hero-glass-bar" aria-label="Card activity">
+                      {showStats && (
+                        <>
+                          <span className="taply-hero-glass-item">
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              className="h-3 w-3 shrink-0 opacity-85"
+                              aria-hidden="true"
+                            >
+                              <path d="M6 8.32a7.43 7.43 0 0 1 0 7.36" />
+                              <path d="M9.46 6.21a11.76 11.76 0 0 1 0 11.58" />
+                              <path d="M12.91 4.1a16.09 16.09 0 0 1 0 15.8" />
+                              <path d="M16.37 2a20.42 20.42 0 0 1 0 20" />
+                            </svg>
+                            <span>
+                              {taps} {taps === 1 ? 'tap' : 'taps'}
+                            </span>
+                          </span>
+                          <span className="taply-hero-glass-divider" aria-hidden="true" />
+                          <span className="taply-hero-glass-item">
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="#f97316"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              className="h-3 w-3 shrink-0"
+                              aria-hidden="true"
+                            >
+                              <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+                            </svg>
+                            <span>{streak} day streak</span>
+                          </span>
+                        </>
+                      )}
+                      {showStats && reviewCount > 0 && averageRating && (
+                        <span className="taply-hero-glass-divider" aria-hidden="true" />
+                      )}
+                      {reviewCount > 0 && averageRating && (
+                        <a
+                          href="#reviews"
+                          className="taply-hero-glass-item taply-hero-glass-link"
+                          title={`${reviewCount} verified reviews`}
+                        >
+                          <SingleStarSVG size={11.5} color="#D4AF37" />
+                          <span>
+                            {averageRating} ({reviewCount})
+                          </span>
+                        </a>
+                      )}
+                    </div>
                   </div>
                 )}
 
                 {showBio && (
                   <div
                     className="taply-bio"
-                    style={{ marginTop: showStats || reviewCount > 0 ? '16px' : '20px', marginBottom: 0 }}
+                    style={{
+                      marginTop:
+                        showStats || (reviewCount > 0 && Boolean(averageRating)) ? '14px' : '20px',
+                      marginBottom: 0,
+                    }}
                   >
                     {localProfile.bio}
                   </div>
@@ -1449,7 +1498,9 @@ export default function TaplyTemplate({
                 <h2 style={{ color: secondary }}>
                   <i className="fa-regular fa-user" style={{ color: secondary }}></i> About Me
                 </h2>
-                <p>{localProfile.about}</p>
+                <div className="taply-bento-about">
+                  <p>{localProfile.about}</p>
+                </div>
               </section>
             )}
 
