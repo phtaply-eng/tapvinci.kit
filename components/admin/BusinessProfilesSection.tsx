@@ -6,6 +6,7 @@ import NextImage from 'next/image'
 import { isOptimizableImageSrc } from '@/lib/image-utils'
 import { useSearchParams } from 'next/navigation'
 import { useAdmin } from '@/components/admin/AdminContext'
+import AdminProfileEditModal from '@/components/admin/AdminProfileEditModal'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
 import {
   approveOrderAction,
@@ -106,6 +107,7 @@ export default function BusinessProfilesSection({
   const [profileFilters, setProfileFilters] = useState<AdminFilterState>(DEFAULT_ADMIN_FILTERS)
   const [filter, setFilter] = useState<'all' | 'incomplete' | 'complete'>('all')
   const [selectedUsername, setSelectedUsername] = useState<string | null>(null)
+  const [editTarget, setEditTarget] = useState<AdminProfileRow | null>(null)
   const [reminderUsername, setReminderUsername] = useState<string | null>(null)
   const [reminderText, setReminderText] = useState('')
 
@@ -586,8 +588,16 @@ export default function BusinessProfilesSection({
                       <div className="flex flex-wrap gap-1.5">
                         <button
                           type="button"
-                          onClick={() => openDetail(profile)}
+                          onClick={() => setEditTarget(profile)}
                           className="ac-mini ac-mini-gold"
+                        >
+                          <i className="fa-solid fa-pen mr-1" aria-hidden="true" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openDetail(profile)}
+                          className="ac-mini"
                         >
                           Checklist
                         </button>
@@ -709,12 +719,14 @@ export default function BusinessProfilesSection({
                 >
                   Open live profile →
                 </a>
-                <Link
-                  href={`/dashboard?edit=${encodeURIComponent(selectedEntry.profile.username)}`}
-                  className="ac-mini !h-10 !inline-flex items-center !rounded-full !px-4"
+                <button
+                  type="button"
+                  onClick={() => setEditTarget(selectedEntry.profile)}
+                  className="ac-mini ac-mini-gold !h-10 !inline-flex items-center !rounded-full !px-4"
                 >
-                  Full editor →
-                </Link>
+                  <i className="fa-solid fa-pen mr-2" aria-hidden="true" />
+                  Edit profile
+                </button>
               </div>
 
               {/* Payment Verification (manual Mark as Paid for friends nearby or pending submissions) */}
@@ -1036,6 +1048,12 @@ export default function BusinessProfilesSection({
           </div>
         </div>
       )}
+      <AdminProfileEditModal
+        profile={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={reload}
+        toast={toast}
+      />
     </>
   )
 }

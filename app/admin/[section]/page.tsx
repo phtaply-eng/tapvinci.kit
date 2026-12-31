@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { QRCodeSVG } from 'qrcode.react'
 import { useAdmin } from '@/components/admin/AdminContext'
+import AdminProfileEditModal from '@/components/admin/AdminProfileEditModal'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
 import BusinessProfilesSection from '@/components/admin/BusinessProfilesSection'
 import {
@@ -1396,8 +1397,9 @@ function ReviewStandsSection({ toast }: SP) {
 }
 
 // ---------------- Live Test Demos ----------------
-function DemosSection({ profiles, loading, toast }: SP) {
+function DemosSection({ profiles, loading, reload, toast }: SP) {
   const { showDemos } = useAdmin()
+  const [editTarget, setEditTarget] = useState<AdminProfileRow | null>(null)
   const founderDemo = profiles.find((p) => p.username.toLowerCase() === 'shuashushu') || profiles.find((p) => p.username.toLowerCase() === DEMO)
   const brandDemo = profiles.find((p) => p.username.toLowerCase() === 'tapvinci')
   const demoCards = [
@@ -1428,7 +1430,7 @@ function DemosSection({ profiles, loading, toast }: SP) {
                   <p className="text-[11px] text-[#6B7280] break-all mt-0.5">
                     {SITE_URL}/{item.row.username}
                   </p>
-                  <div className="flex gap-2 mt-3">
+                  <div className="flex flex-wrap gap-2 mt-3">
                     <a
                       href={`/${item.row.username}`}
                       target="_blank"
@@ -1437,6 +1439,13 @@ function DemosSection({ profiles, loading, toast }: SP) {
                     >
                       Open demo →
                     </a>
+                    <button
+                      type="button"
+                      onClick={() => setEditTarget(item.row!)}
+                      className="ac-mini"
+                    >
+                      Edit
+                    </button>
                     <button onClick={() => copy(`${SITE_URL}/${item.row!.username}`, toast)} className="ac-mini">
                       Copy
                     </button>
@@ -1466,20 +1475,37 @@ function DemosSection({ profiles, loading, toast }: SP) {
                     /{p.username} • {themeOf(p)}
                   </p>
                 </div>
-                <a
-                  href={`/${p.username}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ac-icon ac-icon-open shrink-0"
-                  aria-label={`Open ${p.username}`}
-                >
-                  <i className="fa-solid fa-arrow-up-right-from-square" />
-                </a>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setEditTarget(p)}
+                    className="ac-icon ac-icon-blue"
+                    aria-label={`Edit ${p.username}`}
+                    title={`Edit ${p.username}`}
+                  >
+                    <i className="fa-solid fa-pen" />
+                  </button>
+                  <a
+                    href={`/${p.username}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ac-icon ac-icon-open shrink-0"
+                    aria-label={`Open ${p.username}`}
+                  >
+                    <i className="fa-solid fa-arrow-up-right-from-square" />
+                  </a>
+                </div>
               </li>
             ))}
           </ul>
         )}
       </Card>
+      <AdminProfileEditModal
+        profile={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={reload}
+        toast={toast}
+      />
     </>
   )
 }
@@ -1693,14 +1719,15 @@ function AnalyticsSection({ profiles }: SP) {
 }
 
 // ---------------- Content CMS ----------------
-function CmsSection({ profiles, loading }: SP) {
+function CmsSection({ profiles, loading, reload, toast }: SP) {
   const { showDemos } = useAdmin()
+  const [editTarget, setEditTarget] = useState<AdminProfileRow | null>(null)
   const list = profiles.filter((p) => (showDemos ? true : !isDemoProfile(p)))
 
   return (
     <>
       <Note>
-        Client page content (name, bio, about, photos, gallery, socials, theme, payment QR) is edited per client in the dashboard editor. Homepage and pricing wording lives in the site code.
+        Edit any client&apos;s page content (name, bio, about, stats, verified badge, photos, gallery, socials, theme, payment QR) directly here as Admin — no customer Gmail login required.
       </Note>
       <Card title="Edit client page content" sub={`${list.length} profiles`}>
         {loading ? (
@@ -1725,14 +1752,24 @@ function CmsSection({ profiles, loading }: SP) {
                     /{p.username} • {p.bio ? 'Has bio' : 'No bio yet'} • {Array.isArray(p.gallery) ? p.gallery.length : 0} photos
                   </p>
                 </div>
-                <Link href={`/dashboard?edit=${encodeURIComponent(p.username)}`} className="ac-mini ac-mini-gold !inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setEditTarget(p)}
+                  className="ac-mini ac-mini-gold !inline-flex items-center"
+                >
                   Edit content →
-                </Link>
+                </button>
               </li>
             ))}
           </ul>
         )}
       </Card>
+      <AdminProfileEditModal
+        profile={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={reload}
+        toast={toast}
+      />
     </>
   )
 }

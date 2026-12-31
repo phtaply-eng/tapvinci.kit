@@ -96,6 +96,10 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'show_spotify',
   'show_youtube',
   'show_verified_badge',
+  'taps',
+  'tap_count',
+  'streak',
+  'streak_count',
   // Orders / fulfillment / payment verification
   'payment_status',
   'payment_method',
@@ -723,7 +727,15 @@ export async function updateOrderAction(
 
   const patch: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(updates)) {
-    patch[key] = value
+    if (key === 'taps' || key === 'tap_count') {
+      const n = Math.floor(Number(value))
+      patch[key] = Number.isFinite(n) && n >= 0 ? Math.min(n, 999999) : 0
+    } else if (key === 'streak' || key === 'streak_count') {
+      const n = Math.floor(Number(value))
+      patch[key] = Number.isFinite(n) && n >= 1 ? Math.min(n, 9999) : 1
+    } else {
+      patch[key] = value
+    }
   }
   if (Object.keys(patch).length === 0) {
     return { ok: false, error: 'No fields to update.' }
@@ -734,12 +746,35 @@ export async function updateOrderAction(
 
   try {
     const admin = auth.admin
-    const { data, error } = await admin
+    let { data, error } = await admin
       .from('profiles')
       .update(patch)
       .eq('id', id)
       .select()
       .maybeSingle()
+
+    // Retry cleanly if an optional newer column is missing in live Supabase
+    if (error && /show_verified_badge|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(error.message)) {
+      const retryPatch: Record<string, unknown> = { ...patch }
+      if (/show_verified_badge/i.test(error.message)) delete retryPatch.show_verified_badge
+      if (/youtube_url/i.test(error.message)) delete retryPatch.youtube_url
+      if (/show_youtube/i.test(error.message)) delete retryPatch.show_youtube
+      if (/tap_count/i.test(error.message)) delete retryPatch.tap_count
+      if (/streak_count/i.test(error.message)) delete retryPatch.streak_count
+      if (/\btaps\b/i.test(error.message)) delete retryPatch.taps
+      if (/\bstreak\b/i.test(error.message)) delete retryPatch.streak
+
+      if (Object.keys(retryPatch).length > 0) {
+        const retried = await admin
+          .from('profiles')
+          .update(retryPatch)
+          .eq('id', id)
+          .select()
+          .maybeSingle()
+        data = retried.data
+        error = retried.error
+      }
+    }
 
     if (error) {
       if (/courier|tracking_number/i.test(error.message)) {

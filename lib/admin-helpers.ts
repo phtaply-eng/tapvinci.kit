@@ -77,6 +77,10 @@ export type AdminProfileRow = {
   delivery_note?: string | null
   deactivated_at?: string | null
   views?: number | null
+  taps?: number | null
+  tap_count?: number | null
+  streak?: number | null
+  streak_count?: number | null
   created_at?: string | null
   [key: string]: unknown
 }
