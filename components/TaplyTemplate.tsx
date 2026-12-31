@@ -1498,9 +1498,7 @@ export default function TaplyTemplate({
                 <h2 style={{ color: secondary }}>
                   <i className="fa-regular fa-user" style={{ color: secondary }}></i> About Me
                 </h2>
-                <div className="taply-bento-about">
-                  <p>{localProfile.about}</p>
-                </div>
+                <p>{localProfile.about}</p>
               </section>
             )}
 
