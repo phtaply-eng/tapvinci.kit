@@ -96,6 +96,7 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'show_spotify',
   'show_youtube',
   'show_verified_badge',
+  'show_reviews',
   'taps',
   'tap_count',
   'streak',
@@ -255,6 +256,8 @@ export type AdminReviewRecord = {
   comment: string
   created_at?: string | null
   approved?: boolean | null
+  profile_id?: string | null
+  profile_username?: string | null
 }
 
 export type AdminDashboardDataResult =
@@ -367,6 +370,84 @@ export async function deleteReviewAction(reviewId: string): Promise<ActionResult
     const { error } = await auth.admin.from('reviews').delete().eq('id', id)
     if (error) return { ok: false, error: error.message }
     return { ok: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export async function adminCreateReviewAction(input: {
+  profileUsername?: string | null
+  name: string
+  rating: number
+  comment: string
+  approved?: boolean
+}): Promise<{ ok: true; review: AdminReviewRecord } | { ok: false; error: string }> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  const name = String(input?.name || '').trim()
+  const rating = Math.floor(Number(input?.rating))
+  const comment = String(input?.comment || '').trim()
+  const rawUsername = String(input?.profileUsername || '').trim().toLowerCase()
+  const approved = input?.approved !== false
+
+  if (name.length < 2 || name.length > 50) {
+    return { ok: false, error: 'Reviewer name must be 2-50 characters.' }
+  }
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return { ok: false, error: 'Rating must be between 1 and 5.' }
+  }
+  if (comment.length < 5 || comment.length > 500) {
+    return { ok: false, error: 'Comment must be 5-500 characters.' }
+  }
+
+  try {
+    let profileId: string | null = null
+    let profileUsername: string | null = null
+
+    if (rawUsername) {
+      const { data: target, error: profErr } = await auth.admin
+        .from('profiles')
+        .select('id, username')
+        .ilike('username', rawUsername)
+        .maybeSingle()
+
+      if (profErr) return { ok: false, error: `Could not verify profile: ${profErr.message}` }
+      if (!target) return { ok: false, error: `Profile "${rawUsername}" was not found.` }
+
+      profileId = target.id
+      profileUsername = String(target.username || rawUsername).toLowerCase()
+    }
+
+    const payload: Record<string, unknown> = {
+      name,
+      rating,
+      comment,
+      approved,
+    }
+    if (profileUsername) {
+      payload.profile_id = profileId
+      payload.profile_username = profileUsername
+    }
+
+    const { data, error } = await auth.admin
+      .from('reviews')
+      .insert(payload)
+      .select()
+      .single()
+
+    if (error) {
+      if (/profile_id|profile_username/i.test(error.message || '')) {
+        return {
+          ok: false,
+          error: 'Run supabase-profile-reviews.sql in Supabase SQL Editor first to add per-profile review columns.',
+        }
+      }
+      return { ok: false, error: `Could not add review: ${error.message}` }
+    }
+
+    return { ok: true, review: data as AdminReviewRecord }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     return { ok: false, error: message }
@@ -754,9 +835,15 @@ export async function updateOrderAction(
       .maybeSingle()
 
     // Retry cleanly if an optional newer column is missing in live Supabase
-    if (error && /show_verified_badge|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(error.message)) {
+    if (
+      error &&
+      /show_verified_badge|show_reviews|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(
+        error.message
+      )
+    ) {
       const retryPatch: Record<string, unknown> = { ...patch }
       if (/show_verified_badge/i.test(error.message)) delete retryPatch.show_verified_badge
+      if (/show_reviews/i.test(error.message)) delete retryPatch.show_reviews
       if (/youtube_url/i.test(error.message)) delete retryPatch.youtube_url
       if (/show_youtube/i.test(error.message)) delete retryPatch.show_youtube
       if (/tap_count/i.test(error.message)) delete retryPatch.tap_count

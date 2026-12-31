@@ -7,6 +7,7 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import AdminProfileEditModal from '@/components/admin/AdminProfileEditModal'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
 import BusinessProfilesSection from '@/components/admin/BusinessProfilesSection'
+import AdminAddReviewModal from '@/components/admin/AdminAddReviewModal'
 import {
   TapVinciQR,
   buildQrPrintMarkup,
@@ -60,7 +61,16 @@ const THEMES: Record<string, string> = {
   orange: 'Sunrise Orange',
 }
 
-type Review = { id: string; name: string; rating: number; comment: string; created_at?: string | null; approved?: boolean | null }
+type Review = {
+  id: string
+  name: string
+  rating: number
+  comment: string
+  created_at?: string | null
+  approved?: boolean | null
+  profile_id?: string | null
+  profile_username?: string | null
+}
 type SP = {
   profiles: AdminProfileRow[]
   cards: AdminCardRow[]
@@ -1461,18 +1471,39 @@ function DemosSection({ profiles, loading, reload, toast }: SP) {
 }
 
 // ---------------- User Feedbacks ----------------
-function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
+function FeedbacksSection({ profiles, reviews, loading, reload, toast, onProfileUpdated }: SP) {
   const [q, setQ] = useState('')
   const [star, setStar] = useState(0)
+  const [targetFilter, setTargetFilter] = useState<'all' | 'site' | string>('all')
+  const [addOpen, setAddOpen] = useState(false)
+  const [togglingShowReviews, setTogglingShowReviews] = useState(false)
+
+  const selectedProfile = useMemo(
+    () =>
+      targetFilter !== 'all' && targetFilter !== 'site'
+        ? profiles.find((p) => p.username.toLowerCase() === targetFilter.toLowerCase()) || null
+        : null,
+    [profiles, targetFilter]
+  )
+
   const avg = reviews.length ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10 : 0
   const rows = useMemo(
     () =>
-      reviews.filter(
-        (r) =>
-          (!star || r.rating === star) &&
-          [r.name, r.comment].some((v) => (v || '').toLowerCase().includes(q.trim().toLowerCase()))
-      ),
-    [reviews, q, star]
+      reviews.filter((r) => {
+        const revUser = (r.profile_username || '').trim().toLowerCase()
+        const targetOk =
+          targetFilter === 'all'
+            ? true
+            : targetFilter === 'site'
+              ? !revUser
+              : revUser === targetFilter.toLowerCase()
+        const starOk = !star || r.rating === star
+        const queryOk = [r.name, r.comment, r.profile_username].some((v) =>
+          (v || '').toLowerCase().includes(q.trim().toLowerCase())
+        )
+        return targetOk && starOk && queryOk
+      }),
+    [reviews, q, star, targetFilter]
   )
   const del = async (id: string) => {
     if (!confirm('Delete this review? This cannot be undone.')) return
@@ -1485,25 +1516,52 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
     const nextApproved = r.approved === false
     const result = await toggleReviewApprovalAction(r.id, nextApproved)
     if (!result.ok) return toast('Failed: ' + result.error)
-    toast(nextApproved ? 'Review approved and public' : 'Review hidden from the public page')
+    toast(nextApproved ? 'Review approved and public' : 'Review hidden from public')
     reload()
   }
+  const handleToggleProfileReviews = async () => {
+    if (!selectedProfile?.id || togglingShowReviews) return
+    const nextShow = selectedProfile.show_reviews === false
+    setTogglingShowReviews(true)
+    const res = await updateOrderAction(selectedProfile.id, { show_reviews: nextShow })
+    setTogglingShowReviews(false)
+    if (!res.ok) return toast('Could not update profile: ' + res.error)
+    onProfileUpdated(res.profile as AdminProfileRow)
+    toast(nextShow ? `Reviews enabled on /${selectedProfile.username}` : `Reviews hidden on /${selectedProfile.username}`)
+  }
+
   return (
     <>
       <Grid>
         <Stat label="Total Reviews" value={String(reviews.length)} />
         <Stat label="Average Rating" value={reviews.length ? `${avg} ★` : '-'} />
         <Stat label="Five Stars" value={String(reviews.filter((r) => r.rating === 5).length)} />
-        <Stat label="Hidden" value={String(reviews.filter((r) => r.approved === false).length)} sub="Not shown on /reviews" />
+        <Stat label="Hidden / Pending" value={String(reviews.filter((r) => r.approved === false).length)} sub="Not shown publicly" />
       </Grid>
-      <div className="flex flex-wrap gap-2 mb-4">
+      <div className="flex flex-wrap gap-2 mb-4 items-center">
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search name or comment..."
+          placeholder="Search name, comment, or @username..."
           aria-label="Search reviews"
-          className="flex-1 min-w-[220px] h-11 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 focus:border-[#D4AF37] outline-none rounded-xl px-4 text-sm"
+          className="flex-1 min-w-[200px] h-11 bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 focus:border-[#D4AF37] outline-none rounded-xl px-4 text-sm"
         />
+        <select
+          value={targetFilter}
+          onChange={(e) => setTargetFilter(e.target.value)}
+          aria-label="Filter by profile"
+          className="ac-select h-11 px-3 rounded-xl max-w-[220px]"
+        >
+          <option value="all">All targets</option>
+          <option value="site">TapVinci Site (/reviews)</option>
+          {[...profiles]
+            .sort((a, b) => a.username.localeCompare(b.username))
+            .map((p) => (
+              <option key={p.username} value={p.username}>
+                /{p.username}
+              </option>
+            ))}
+        </select>
         <select value={star} onChange={(e) => setStar(Number(e.target.value))} aria-label="Filter by rating" className="ac-select h-11 px-3 rounded-xl">
           <option value={0}>All ratings</option>
           {[5, 4, 3, 2, 1].map((n) => (
@@ -1512,16 +1570,61 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          className="ac-mini ac-mini-gold !h-11 !px-4"
+        >
+          + Add Review
+        </button>
         <a href="/reviews" target="_blank" rel="noopener noreferrer" className="ac-pill !h-11">
-          View public page →
+          View /reviews →
         </a>
       </div>
+
+      {selectedProfile && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D4AF37]/30 bg-[#1A1A1D]/80 px-4 py-3">
+          <div className="text-xs">
+            <span className="font-bold text-white">/{selectedProfile.username}</span>{' '}
+            <span className="text-[#A1A1A1]">
+              · Public 5-star reviews section is currently{' '}
+              <b className={selectedProfile.show_reviews === false ? 'text-amber-400' : 'text-emerald-400'}>
+                {selectedProfile.show_reviews === false ? 'HIDDEN' : 'VISIBLE'}
+              </b>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={togglingShowReviews}
+              onClick={() => void handleToggleProfileReviews()}
+              className="ac-mini ac-mini-gold !h-8"
+            >
+              {togglingShowReviews
+                ? 'Saving...'
+                : selectedProfile.show_reviews === false
+                  ? 'Show Reviews on Card'
+                  : 'Hide Reviews on Card'}
+            </button>
+            <a
+              href={`/${selectedProfile.username}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ac-mini !h-8 !inline-flex items-center"
+            >
+              Open /{selectedProfile.username} →
+            </a>
+          </div>
+        </div>
+      )}
+
       <div className="bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="admin-table ac-orders">
             <thead>
               <tr>
                 <th>Name</th>
+                <th>Target</th>
                 <th>Rating</th>
                 <th>Comment</th>
                 <th>Date</th>
@@ -1531,14 +1634,14 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="text-center text-gray-500 !py-8">
+                  <td colSpan={6} className="text-center text-gray-500 !py-8">
                     Loading...
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="text-center text-gray-500 !py-8">
-                    {reviews.length ? 'No reviews match.' : 'No reviews yet. Share the Review Stand QR to collect the first one.'}
+                  <td colSpan={6} className="text-center text-gray-500 !py-8">
+                    {reviews.length ? 'No reviews match.' : 'No reviews yet. Share the Review Stand QR or click + Add Review.'}
                   </td>
                 </tr>
               ) : (
@@ -1549,6 +1652,22 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
                       {r.approved === false && (
                         <span className="ml-2 text-[9px] font-semibold bg-[#f59e0b]/20 text-[#f59e0b] px-1.5 py-0.5 rounded align-middle">
                           PENDING / HIDDEN
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      {r.profile_username ? (
+                        <a
+                          href={`/${r.profile_username}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-full border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#E8C766] hover:bg-[#D4AF37]/20"
+                        >
+                          /{r.profile_username}
+                        </a>
+                      ) : (
+                        <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] text-[#A1A1A1]">
+                          TapVinci Site
                         </span>
                       )}
                     </td>
@@ -1579,6 +1698,14 @@ function FeedbacksSection({ reviews, loading, reload, toast }: SP) {
           </table>
         </div>
       </div>
+      <AdminAddReviewModal
+        isOpen={addOpen}
+        profiles={profiles}
+        initialTarget={targetFilter !== 'all' && targetFilter !== 'site' ? targetFilter : ''}
+        onClose={() => setAddOpen(false)}
+        onCreated={reload}
+        toast={toast}
+      />
     </>
   )
 }

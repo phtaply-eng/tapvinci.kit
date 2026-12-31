@@ -1,12 +1,25 @@
 export type SocialKey = 'facebook'|'instagram'|'tiktok'|'messenger'|'linkedin'|'youtube'|'whatsapp'|'website'|'twitter'|'threads'|'snapchat'
 export type GalleryItem = { src: string; alt?: string }
 
+export type ProfileReview = {
+  id: string
+  name: string
+  rating: number
+  comment: string
+  created_at?: string | null
+  profile_id?: string | null
+  profile_username?: string | null
+  approved?: boolean | null
+}
+
 export type Profile = {
   id?: string
   owner_id?: string | null
   views?: number | null
   /** Public-profile visibility for the footer view counter. */
   show_views?: boolean
+  /** Admin-controlled visibility for per-profile 5-star reviews. */
+  show_reviews?: boolean
   username: string
   name: string
   title?: string

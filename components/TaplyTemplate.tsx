@@ -4,9 +4,11 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import LoginModal from '@/components/LoginModal'
+import ProfileReviewModal from '@/components/ProfileReviewModal'
 import SpotifyPlayer from '@/components/SpotifyPlayer'
 import YouTubePlayer from '@/components/YouTubePlayer'
 import { EWalletLogo } from '@/components/EWalletLogo'
+import type { ProfileReview } from '../lib/types'
 import { getStreakCount, getTapCount, getVisibleEducation } from '../lib/profile-display'
 import { resolveProfileTheme } from '../lib/profile-config'
 import { isProfileOwner } from '../lib/profile-ownership'
@@ -25,10 +27,12 @@ export default function TaplyTemplate({
   profile,
   isOwner: serverIsOwner = false,
   isLivePreview = false,
+  reviews = [],
 }: {
   profile: any
   isOwner?: boolean
   isLivePreview?: boolean
+  reviews?: ProfileReview[]
 }) {
   // Local state for real-time live preview
   const [localProfile, setLocalProfile] = useState(profile)
@@ -50,6 +54,7 @@ export default function TaplyTemplate({
 
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [activeTab, setActiveTab] = useState<'gcash' | 'maya'>('gcash')
+  const [showReviewModal, setShowReviewModal] = useState(false)
 
   const router = useRouter()
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false)
@@ -633,6 +638,84 @@ export default function TaplyTemplate({
       </section>
     ) : null
 
+  const reviewsEnabled = localProfile.show_reviews !== false
+  const approvedReviews = reviewsEnabled
+    ? (Array.isArray(reviews) ? reviews : []).filter(
+        (r) => r && r.approved !== false && Number(r.rating) >= 1 && Number(r.rating) <= 5
+      )
+    : []
+  const reviewCount = approvedReviews.length
+  const averageRating =
+    reviewCount > 0
+      ? (approvedReviews.reduce((sum, r) => sum + Number(r.rating), 0) / reviewCount).toFixed(1)
+      : null
+
+  const reviewsSection = reviewsEnabled ? (
+    <section className="taply-section" id="reviews">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 style={{ color: secondary, margin: 0 }}>
+            <i className="fa-solid fa-star" style={{ color: secondary }}></i> Reviews
+          </h2>
+          {reviewCount > 0 && averageRating && (
+            <span className="taply-review-summary">
+              <span style={{ color: secondary }}>★</span> {averageRating} ({reviewCount})
+            </span>
+          )}
+        </div>
+        {!isLivePreview && localProfile.username && (
+          <button
+            type="button"
+            onClick={() => setShowReviewModal(true)}
+            className="taply-leave-review-btn"
+            style={{
+              borderColor: `${secondary}55`,
+              color: secondary,
+            }}
+          >
+            Leave a Review ★
+          </button>
+        )}
+      </div>
+
+      {reviewCount > 0 && (
+        <div className="mt-4 flex w-full snap-x snap-mandatory gap-3 overflow-x-auto pb-1.5 [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+          {approvedReviews.map((rev) => {
+            const safeRating = Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 5)))
+            const revDate = rev.created_at
+              ? new Date(rev.created_at).toLocaleDateString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+                })
+              : ''
+            return (
+              <article key={rev.id} className="taply-review-card snap-start">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-0.5 text-[11px]" aria-label={`${safeRating} out of 5 stars`}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <span
+                        key={star}
+                        style={{
+                          color: star <= safeRating ? '#D4AF37' : isDark ? '#3F3F46' : '#D1D5DB',
+                        }}
+                      >
+                        ★
+                      </span>
+                    ))}
+                  </div>
+                  {revDate && <span className="taply-review-date">{revDate}</span>}
+                </div>
+                <p className="taply-review-comment">&ldquo;{rev.comment}&rdquo;</p>
+                <p className="taply-review-author">— {rev.name}</p>
+              </article>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  ) : null
+
   const contactSection =
     visiblePhone || visibleEmail || visibleAddress ? (
       <section className="taply-contact">
@@ -1074,16 +1157,26 @@ export default function TaplyTemplate({
                   }}
                 />
 
-                {showStats && (
+                {(showStats || reviewCount > 0) && (
                   <div className="taply-stat-pills" aria-label="Card activity">
-                    <span className="taply-stat-pill">
-                      <i className="fa-solid fa-hand-pointer" aria-hidden="true" />
-                      {taps} {taps === 1 ? 'tap' : 'taps'}
-                    </span>
-                    <span className="taply-stat-pill taply-stat-pill-fire">
-                      <i className="fa-solid fa-fire" aria-hidden="true" />
-                      {streak} day streak
-                    </span>
+                    {showStats && (
+                      <>
+                        <span className="taply-stat-pill">
+                          <i className="fa-solid fa-hand-pointer" aria-hidden="true" />
+                          {taps} {taps === 1 ? 'tap' : 'taps'}
+                        </span>
+                        <span className="taply-stat-pill taply-stat-pill-fire">
+                          <i className="fa-solid fa-fire" aria-hidden="true" />
+                          {streak} day streak
+                        </span>
+                      </>
+                    )}
+                    {reviewCount > 0 && averageRating && (
+                      <a href="#reviews" className="taply-stat-pill" title={`${reviewCount} verified reviews`}>
+                        <i className="fa-solid fa-star" aria-hidden="true" />
+                        {averageRating} ({reviewCount})
+                      </a>
+                    )}
                   </div>
                 )}
 
@@ -1193,11 +1286,23 @@ export default function TaplyTemplate({
             {gallerySection}
             {quickActionsSection}
             {socialsSection}
+            {reviewsSection}
             {contactSection}
             {footerSection}
           </main>
         </div>
       </div>
+
+      <ProfileReviewModal
+        isOpen={showReviewModal}
+        onClose={() => setShowReviewModal(false)}
+        profileUsername={String(localProfile.username || '')}
+        profileName={String(localProfile.name || localProfile.username || 'TapVinci')}
+        isDark={isDark}
+        accentColor={secondary}
+        buttonGradient={themeTokens.gradient}
+        buttonText={themeTokens.buttonText}
+      />
 
       {showPaymentModal &&
         (gcashQR || mayaQR) &&

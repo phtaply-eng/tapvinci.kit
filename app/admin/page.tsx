@@ -7,6 +7,7 @@ import { RotateCcw } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import AdminProfileEditModal from '@/components/admin/AdminProfileEditModal'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
+import AdminAddReviewModal from '@/components/admin/AdminAddReviewModal'
 import { TapVinciQR, downloadTapVinciQrPng } from '@/components/admin/TapVinciQR'
 import {
   DEFAULT_ADMIN_FILTERS,
@@ -82,6 +83,8 @@ type ReviewRow = {
   comment: string
   created_at?: string | null
   approved?: boolean | null
+  profile_id?: string | null
+  profile_username?: string | null
 }
 
 type SortKey = 'username' | 'name' | 'phone' | 'email' | 'theme' | 'created_at'
@@ -203,6 +206,7 @@ export default function AdminPage() {
   const [reviews, setReviews] = useState<ReviewRow[]>([])
   const [reviewsLoading, setReviewsLoading] = useState(false)
   const [reviewsSearch, setReviewsSearch] = useState('')
+  const [addReviewOpen, setAddReviewOpen] = useState(false)
 
   const [showQRModal, setShowQRModal] = useState(false)
   const [selectedProfile, setSelectedProfile] = useState<Row | null>(null)
@@ -355,6 +359,7 @@ export default function AdminPage() {
     return reviews.filter(r => 
       r.name.toLowerCase().includes(q) || 
       r.comment.toLowerCase().includes(q) ||
+      (r.profile_username || '').toLowerCase().includes(q) ||
       r.rating.toString().includes(q)
     )
   }, [reviews, reviewsSearch])
@@ -1303,8 +1308,9 @@ export default function AdminPage() {
               </p>
             </div>
             <div className="flex gap-2">
+              <button onClick={() => setAddReviewOpen(true)} className="h-10 px-4 rounded-full bg-[#E8C766] text-black font-bold text-sm hover:bg-[#D4AF37]">+ Add Review</button>
               <button onClick={fetchReviews} className="h-10 px-4 rounded-full bg-[#2A2A2A] text-sm hover:bg-[#333]">Refresh Reviews</button>
-              <a href="/reviews" target="_blank" className="h-10 px-4 inline-flex items-center rounded-full bg-[#E8C766] text-black font-bold text-sm">View Reviews Page →</a>
+              <a href="/reviews" target="_blank" className="h-10 px-4 inline-flex items-center rounded-full border border-[#D4AF37]/40 text-[#D4AF37] text-sm hover:bg-[#D4AF37]/10">View /reviews →</a>
             </div>
           </div>
 
@@ -1324,7 +1330,7 @@ export default function AdminPage() {
           </div>
 
           <input
-            placeholder="Search reviews by name, comment, rating..."
+            placeholder="Search reviews by name, comment, @username, rating..."
             value={reviewsSearch}
             onChange={(e) => setReviewsSearch(e.target.value)}
             className="w-full max-w-md h-11 bg-[#1E1E20] border border-[#2A2A2A] focus:border-[#D4AF37] outline-none rounded-xl px-3 text-sm mb-2"
@@ -1337,6 +1343,7 @@ export default function AdminPage() {
                 <thead>
                   <tr>
                     <th>Name</th>
+                    <th>Target</th>
                     <th>Rating</th>
                     <th>Comment</th>
                     <th>Date</th>
@@ -1345,9 +1352,9 @@ export default function AdminPage() {
                 </thead>
                 <tbody>
                   {reviewsLoading ? (
-                    <tr><td colSpan={5} className="text-center text-gray-500 !py-8">Loading reviews...</td></tr>
+                    <tr><td colSpan={6} className="text-center text-gray-500 !py-8">Loading reviews...</td></tr>
                   ) : filteredReviews.length === 0 ? (
-                    <tr><td colSpan={5} className="text-center text-gray-500 !py-8">{reviews.length ? 'No reviews match search.' : 'No reviews yet. Share /reviews to get first review.'}</td></tr>
+                    <tr><td colSpan={6} className="text-center text-gray-500 !py-8">{reviews.length ? 'No reviews match search.' : 'No reviews yet. Click + Add Review or share /reviews.'}</td></tr>
                   ) : (
                     filteredReviews.map((r) => (
                       <tr key={r.id}>
@@ -1356,6 +1363,17 @@ export default function AdminPage() {
                           {r.approved === false && (
                             <span className="ml-2 text-[9px] font-semibold bg-[#f59e0b]/20 text-[#f59e0b] px-1.5 py-0.5 rounded align-middle">
                               PENDING
+                            </span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap">
+                          {r.profile_username ? (
+                            <a href={`/${r.profile_username}`} target="_blank" rel="noopener noreferrer" className="rounded-full border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#E8C766] hover:bg-[#D4AF37]/20">
+                              /{r.profile_username}
+                            </a>
+                          ) : (
+                            <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] text-gray-400">
+                              TapVinci Site
                             </span>
                           )}
                         </td>
@@ -1382,6 +1400,13 @@ export default function AdminPage() {
               </table>
             </div>
           </div>
+          <AdminAddReviewModal
+            isOpen={addReviewOpen}
+            profiles={profiles}
+            onClose={() => setAddReviewOpen(false)}
+            onCreated={fetchReviews}
+            toast={showToast}
+          />
         </div>
         </>
         )}

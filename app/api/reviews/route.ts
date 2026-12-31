@@ -29,14 +29,52 @@ async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const { searchParams } = new URL(req.url)
+    const rawUsername = searchParams.get('username')
+    const cleanUsername = rawUsername ? rawUsername.trim().toLowerCase() : ''
+
     const admin = createSupabaseAdmin()
-    const { data, error } = await admin
+
+    if (cleanUsername) {
+      const { data, error } = await admin
+        .from('reviews')
+        .select('id, name, rating, comment, created_at, approved, profile_username')
+        .eq('approved', true)
+        .ilike('profile_username', cleanUsername)
+        .order('created_at', { ascending: false })
+
+      if (error) {
+        if (/profile_username/i.test(error.message || '')) {
+          return NextResponse.json({ reviews: [] }, { headers: { 'Cache-Control': 'no-store' } })
+        }
+        return NextResponse.json({ error: 'Could not load reviews' }, { status: 500 })
+      }
+
+      return NextResponse.json(
+        { reviews: data || [] },
+        { headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+
+    // Site-wide /reviews testimonials: exclude per-profile reviews when the column exists.
+    let { data, error } = await admin
       .from('reviews')
-      .select('id, name, rating, comment, created_at, approved')
+      .select('id, name, rating, comment, created_at, approved, profile_username')
       .eq('approved', true)
+      .is('profile_username', null)
       .order('created_at', { ascending: false })
+
+    if (error && /profile_username/i.test(error.message || '')) {
+      const fallback = await admin
+        .from('reviews')
+        .select('id, name, rating, comment, created_at, approved')
+        .eq('approved', true)
+        .order('created_at', { ascending: false })
+      data = (fallback.data || []).map((row) => ({ ...row, profile_username: null }))
+      error = fallback.error
+    }
 
     if (error) {
       return NextResponse.json({ error: 'Could not load reviews' }, { status: 500 })
@@ -65,6 +103,7 @@ export async function POST(req: Request) {
     const rating = Number(body?.rating)
     const comment = String(body?.comment || '').trim()
     const turnstileToken = String(body?.turnstileToken || '').trim()
+    const rawUsername = typeof body?.profileUsername === 'string' ? body.profileUsername.trim().toLowerCase() : ''
 
     if (name.length < 2 || name.length > 50) {
       return NextResponse.json({ error: 'Please enter your name (2-50 characters).' }, { status: 400 })
@@ -91,7 +130,8 @@ export async function POST(req: Request) {
       }
     }
 
-    const rate = await checkRateLimit(`reviews:${ip}`, MAX_REVIEWS_PER_HOUR, 3600)
+    const rateKey = rawUsername ? `reviews:${ip}:${rawUsername}` : `reviews:${ip}`
+    const rate = await checkRateLimit(rateKey, MAX_REVIEWS_PER_HOUR, 3600)
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many review submissions. Please try again later.' },
@@ -100,6 +140,45 @@ export async function POST(req: Request) {
     }
 
     const admin = createSupabaseAdmin()
+
+    if (rawUsername) {
+      const { data: targetProfile, error: profErr } = await admin
+        .from('profiles')
+        .select('id, username, is_active, deactivated_at')
+        .ilike('username', rawUsername)
+        .maybeSingle()
+
+      if (profErr) {
+        console.error('[POST /api/reviews] profile lookup failed:', profErr)
+        return NextResponse.json({ error: 'Could not verify profile.' }, { status: 500 })
+      }
+      if (!targetProfile || targetProfile.deactivated_at || targetProfile.is_active === false) {
+        return NextResponse.json({ error: 'This profile cannot receive reviews right now.' }, { status: 404 })
+      }
+
+      const { error } = await admin.from('reviews').insert({
+        name,
+        rating,
+        comment,
+        approved: false,
+        profile_id: targetProfile.id,
+        profile_username: String(targetProfile.username || rawUsername).toLowerCase(),
+      })
+
+      if (error) {
+        console.error('[POST /api/reviews] per-profile insert failed:', error)
+        if (/profile_id|profile_username/i.test(error.message || '')) {
+          return NextResponse.json(
+            { error: 'Profile reviews are not enabled in the database yet.' },
+            { status: 503 }
+          )
+        }
+        return NextResponse.json({ error: 'Failed to submit review. Please try again.' }, { status: 500 })
+      }
+
+      return NextResponse.json({ ok: true, pendingApproval: true }, { status: 201 })
+    }
+
     const { error } = await admin.from('reviews').insert({
       name,
       rating,

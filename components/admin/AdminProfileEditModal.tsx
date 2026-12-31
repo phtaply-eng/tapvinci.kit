@@ -60,6 +60,7 @@ type EditFormState = {
   streak: string
   show_stats: boolean
   show_verified_badge: boolean
+  show_reviews: boolean
   show_bio: boolean
   show_about: boolean
   show_phone: boolean
@@ -100,6 +101,7 @@ const EMPTY_FORM: EditFormState = {
   streak: '1',
   show_stats: true,
   show_verified_badge: true,
+  show_reviews: true,
   show_bio: true,
   show_about: true,
   show_phone: true,
@@ -248,6 +250,7 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       streak: String(getStreakCount(profile)),
       show_stats: profile.show_stats !== false,
       show_verified_badge: profile.show_verified_badge !== false,
+      show_reviews: profile.show_reviews !== false,
       show_bio: profile.show_bio !== false,
       show_about: profile.show_about !== false,
       show_phone: profile.show_phone !== false,
@@ -413,6 +416,7 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       streak: safeStreak,
       show_stats: form.show_stats,
       show_verified_badge: form.show_verified_badge,
+      show_reviews: form.show_reviews,
       show_bio: form.show_bio,
       show_about: form.show_about,
       show_phone: form.show_phone,
@@ -1139,6 +1143,24 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* ADMIN-ONLY 5-STAR REVIEWS VISIBILITY */}
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-[#D4AF37]/30 bg-zinc-950/60 px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#E8C766]">
+                <i className="fa-solid fa-star text-[11px]" aria-hidden="true" />
+                5-Star Reviews Section
+              </p>
+              <p className="mt-0.5 text-[10px] text-zinc-400">
+                Admin-only control — clients cannot enable, hide, or edit reviews in /dashboard.
+              </p>
+            </div>
+            <VisibilityToggle
+              visible={form.show_reviews}
+              onToggle={() => setForm((p) => ({ ...p, show_reviews: !p.show_reviews }))}
+              label="5-Star Reviews"
+            />
           </div>
 
           {/* VIEWS COUNTER */}

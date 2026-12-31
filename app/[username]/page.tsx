@@ -8,7 +8,7 @@ import { createSupabaseAdmin } from '../../lib/supabase-admin'
 import TaplyTemplate from '../../components/TaplyTemplate'
 import { isProfileOwner } from '../../lib/profile-ownership'
 import { isDemoProfile } from '../../lib/admin-helpers'
-import type { Profile } from '../../lib/types'
+import type { Profile, ProfileReview } from '../../lib/types'
 import ViewTracker from '../../components/ViewTracker'
 import TapTracker from '../../components/TapTracker'
 import IntroWrapper from '../../components/IntroWrapper'
@@ -69,6 +69,7 @@ const PUBLIC_FULL_COLUMNS = [
   'show_verified_badge',
   'show_stats',
   'show_views',
+  'show_reviews',
   'taps',
   'streak',
   'views',
@@ -305,6 +306,7 @@ function sanitizePublicProfile(row: ProfileRow, isOwner: boolean): ProfileRow {
     show_verified_badge: row.show_verified_badge,
     show_stats: row.show_stats,
     show_views: row.show_views,
+    show_reviews: row.show_reviews,
     taps: row.taps,
     streak: row.streak,
     tap_count: row.tap_count,
@@ -576,13 +578,55 @@ export default async function UserPage({ params }: { params: { username: string 
   }
 
   const safeProfile = sanitizePublicProfile(profile, isOwner)
+  const profileReviews =
+    safeProfile.show_reviews === false
+      ? []
+      : await getApprovedProfileReviews(safeProfile.username, safeProfile.id)
 
   return (
     <IntroWrapper>
       <ViewTracker username={params.username} />
       <TapTracker username={params.username} />
 
-      <TaplyTemplate profile={safeProfile} isOwner={isOwner} />
+      <TaplyTemplate profile={safeProfile} isOwner={isOwner} reviews={profileReviews} />
     </IntroWrapper>
   )
+}
+
+async function getApprovedProfileReviews(
+  username: string,
+  profileId?: string | null
+): Promise<ProfileReview[]> {
+  const clean = String(username || '').trim().toLowerCase()
+  if (!clean && !profileId) return []
+
+  const runQuery = async (client: ReturnType<typeof createSupabaseAdmin> | typeof supabase) => {
+    const query = client
+      .from('reviews')
+      .select('id, name, rating, comment, created_at, approved, profile_id, profile_username')
+      .eq('approved', true)
+      .order('created_at', { ascending: false })
+      .limit(30)
+
+    if (clean) {
+      return await query.ilike('profile_username', clean)
+    }
+    return await query.eq('profile_id', profileId as string)
+  }
+
+  try {
+    const admin = createSupabaseAdmin()
+    const res = await runQuery(admin)
+    if (!res.error) return (res.data || []) as ProfileReview[]
+    if (/profile_username|profile_id/i.test(res.error.message || '')) return []
+  } catch {
+    // Fall back to public anon read policy (approved = true) when admin client is unavailable.
+  }
+
+  try {
+    const res = await runQuery(supabase)
+    if (!res.error) return (res.data || []) as ProfileReview[]
+  } catch {}
+
+  return []
 }
