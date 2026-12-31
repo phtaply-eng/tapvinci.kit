@@ -1006,12 +1006,12 @@ export default function TaplyTemplate({
       {/* ──────────────────────────────────────────────── */}
       {/* ROW 1 — Call / Text / Email · downsized squircle */}
       {/* ──────────────────────────────────────────────── */}
-      {(visiblePhone || visibleEmail) && (
+      {(localProfile.phone || localProfile.email) && (
         <div className="mt-4 grid grid-cols-3 gap-3">
-          {visiblePhone && (
+          {localProfile.phone && (
             <>
               <a
-                href={`tel:${String(visiblePhone).replace(/[^\d+]/g, '')}`}
+                href={`tel:${String(localProfile.phone).replace(/[^\d+]/g, '')}`}
                 aria-label="Call"
                 className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
               >
@@ -1026,7 +1026,7 @@ export default function TaplyTemplate({
               </a>
 
               <a
-                href={`sms:${String(visiblePhone).replace(/[^\d+]/g, '')}`}
+                href={`sms:${String(localProfile.phone).replace(/[^\d+]/g, '')}`}
                 aria-label="Text"
                 className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
               >
@@ -1042,9 +1042,9 @@ export default function TaplyTemplate({
             </>
           )}
 
-          {visibleEmail && (
+          {localProfile.email && (
             <a
-              href={`mailto:${visibleEmail}`}
+              href={`mailto:${localProfile.email}`}
               aria-label="Email"
               className="taply-quick-tile group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-[#1A1A1D] px-2 py-4 shadow-lg shadow-black/50 transition-all duration-200 hover:bg-[#222225] active:scale-[0.97]"
             >
@@ -1066,7 +1066,7 @@ export default function TaplyTemplate({
       {/* ──────────────────────────────────────────────── */}
       <div
         className={`${
-          visiblePhone || visibleEmail ? 'mt-3' : 'mt-4'
+          localProfile.phone || localProfile.email ? 'mt-3' : 'mt-4'
         } flex w-full flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]`}
       >
         {(localProfile.mapsLink || localProfile.address) && mapsVisible && (

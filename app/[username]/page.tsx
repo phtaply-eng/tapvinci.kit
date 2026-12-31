@@ -266,7 +266,6 @@ async function getRawProfile(username: string): Promise<ProfileRow | null> {
 }
 
 function sanitizePublicProfile(row: ProfileRow, isOwner: boolean): ProfileRow {
-  const allowEmail = isOwner || row.show_email !== false
   return {
     id: row.id,
     owner_id: isOwner ? row.owner_id : undefined,
@@ -278,8 +277,8 @@ function sanitizePublicProfile(row: ProfileRow, isOwner: boolean): ProfileRow {
     hero_image: row.hero_image,
     avatar_url: row.avatar_url,
     photoFocus: row.photoFocus,
-    phone: row.show_phone === false && !isOwner ? undefined : row.phone,
-    email: allowEmail ? row.email : undefined,
+    phone: row.phone,
+    email: row.email,
     address: row.show_address === false && !isOwner ? undefined : row.address,
     mapsLink: row.mapsLink ?? row.maps_link ?? undefined,
     accent_color: row.accent_color,

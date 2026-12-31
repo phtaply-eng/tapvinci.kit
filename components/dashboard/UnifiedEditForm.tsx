@@ -835,7 +835,8 @@ export default function UnifiedEditForm({
       <div className="space-y-3 border-t border-zinc-800 pt-4">
         <SectionTitle>Quick Actions & Contact Info</SectionTitle>
         <p className="text-[11px] text-zinc-500">
-          Controls the Quick Actions row and the Contact section. Matches Live Preview order.
+          Hiding Phone or Email hides the written text in the Contact card while keeping Call, Text,
+          and Email Quick Action buttons active for visitors.
         </p>
         <div className="grid grid-cols-1 gap-3">
           <Field

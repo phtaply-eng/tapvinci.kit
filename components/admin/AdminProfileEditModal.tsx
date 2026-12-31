@@ -1042,6 +1042,10 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
               <i className="fa-solid fa-bolt" aria-hidden="true" />
               Quick Actions &amp; Contact Info
             </p>
+            <p className="text-[11px] text-zinc-500">
+              Hiding Phone or Email hides only the written Contact card text while keeping the Call,
+              Text, and Email Quick Action buttons working for visitors.
+            </p>
             <Field
               label="Phone"
               visible={form.show_phone}
