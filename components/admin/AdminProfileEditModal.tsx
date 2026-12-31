@@ -65,6 +65,7 @@ type EditFormState = {
   show_stats: boolean
   show_verified_badge: boolean
   show_reviews: boolean
+  show_review_comments: boolean
   show_bio: boolean
   show_about: boolean
   show_phone: boolean
@@ -106,6 +107,7 @@ const EMPTY_FORM: EditFormState = {
   show_stats: true,
   show_verified_badge: true,
   show_reviews: true,
+  show_review_comments: true,
   show_bio: true,
   show_about: true,
   show_phone: true,
@@ -255,6 +257,7 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       show_stats: profile.show_stats !== false,
       show_verified_badge: profile.show_verified_badge !== false,
       show_reviews: profile.show_reviews !== false,
+      show_review_comments: profile.show_review_comments !== false,
       show_bio: profile.show_bio !== false,
       show_about: profile.show_about !== false,
       show_phone: profile.show_phone !== false,
@@ -421,6 +424,7 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       show_stats: form.show_stats,
       show_verified_badge: form.show_verified_badge,
       show_reviews: form.show_reviews,
+      show_review_comments: form.show_review_comments,
       show_bio: form.show_bio,
       show_about: form.show_about,
       show_phone: form.show_phone,
@@ -1174,21 +1178,41 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
           </div>
 
           {/* ADMIN-ONLY 5-STAR REVIEWS VISIBILITY */}
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-[#D4AF37]/30 bg-zinc-950/60 px-3 py-2.5">
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#E8C766]">
-                <i className="fa-solid fa-star text-[11px]" aria-hidden="true" />
-                5-Star Reviews Section
-              </p>
-              <p className="mt-0.5 text-[10px] text-zinc-400">
-                Admin-only control — clients cannot enable, hide, or edit reviews in /dashboard.
-              </p>
+          <div className="rounded-xl border border-[#D4AF37]/30 bg-zinc-950/60 px-3 py-2.5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#E8C766]">
+                  <i className="fa-solid fa-star text-[11px]" aria-hidden="true" />
+                  5-Star Reviews Section
+                </p>
+                <p className="mt-0.5 text-[10px] text-zinc-400">
+                  Admin-only control — clients cannot enable, hide, or edit reviews in /dashboard.
+                </p>
+              </div>
+              <VisibilityToggle
+                visible={form.show_reviews}
+                onToggle={() => setForm((p) => ({ ...p, show_reviews: !p.show_reviews }))}
+                label="5-Star Reviews"
+              />
             </div>
-            <VisibilityToggle
-              visible={form.show_reviews}
-              onToggle={() => setForm((p) => ({ ...p, show_reviews: !p.show_reviews }))}
-              label="5-Star Reviews"
-            />
+
+            <div className="flex items-center justify-between gap-3 border-t border-zinc-800/80 pt-2.5">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-200">
+                  Review Comments (Stars Always Stay Visible)
+                </p>
+                <p className="mt-0.5 text-[10px] text-zinc-400">
+                  Hide all written comments on /{profile.username} while keeping the star rating &amp; count visible.
+                </p>
+              </div>
+              <VisibilityToggle
+                visible={form.show_review_comments}
+                onToggle={() =>
+                  setForm((p) => ({ ...p, show_review_comments: !p.show_review_comments }))
+                }
+                label="Review Comments"
+              />
+            </div>
           </div>
 
           {/* VIEWS COUNTER */}

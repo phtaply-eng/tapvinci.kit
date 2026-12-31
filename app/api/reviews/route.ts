@@ -38,12 +38,45 @@ export async function GET(req: Request) {
     const admin = createSupabaseAdmin()
 
     if (cleanUsername) {
-      const { data, error } = await admin
+      let { data: targetProfile, error: profErr } = await admin
+        .from('profiles')
+        .select('id, show_reviews, show_review_comments')
+        .ilike('username', cleanUsername)
+        .maybeSingle()
+
+      if (profErr && /show_review_comments|show_reviews/i.test(profErr.message || '')) {
+        const retry = await admin
+          .from('profiles')
+          .select('id, show_reviews')
+          .ilike('username', cleanUsername)
+          .maybeSingle()
+        targetProfile = retry.data
+          ? { ...retry.data, show_review_comments: true }
+          : null
+      }
+
+      if (targetProfile && targetProfile.show_reviews === false) {
+        return NextResponse.json({ reviews: [] }, { headers: { 'Cache-Control': 'no-store' } })
+      }
+      const hideAllComments = targetProfile?.show_review_comments === false
+
+      let { data, error } = await admin
         .from('reviews')
-        .select('id, name, rating, comment, created_at, approved, profile_username')
+        .select('id, name, rating, comment, created_at, approved, hide_comment, profile_username')
         .eq('approved', true)
         .ilike('profile_username', cleanUsername)
         .order('created_at', { ascending: false })
+
+      if (error && /hide_comment/i.test(error.message || '')) {
+        const retry = await admin
+          .from('reviews')
+          .select('id, name, rating, comment, created_at, approved, profile_username')
+          .eq('approved', true)
+          .ilike('profile_username', cleanUsername)
+          .order('created_at', { ascending: false })
+        data = (retry.data || []).map((row) => ({ ...row, hide_comment: false }))
+        error = retry.error
+      }
 
       if (error) {
         if (/profile_username/i.test(error.message || '')) {
@@ -52,8 +85,17 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: 'Could not load reviews' }, { status: 500 })
       }
 
+      const sanitized = (data || []).map((row) => {
+        const stripComment = hideAllComments || row.hide_comment === true
+        return {
+          ...row,
+          hide_comment: stripComment,
+          comment: stripComment ? '' : String(row.comment || ''),
+        }
+      })
+
       return NextResponse.json(
-        { reviews: data || [] },
+        { reviews: sanitized },
         { headers: { 'Cache-Control': 'no-store' } }
       )
     }
@@ -61,10 +103,21 @@ export async function GET(req: Request) {
     // Site-wide /reviews testimonials: exclude per-profile reviews when the column exists.
     let { data, error } = await admin
       .from('reviews')
-      .select('id, name, rating, comment, created_at, approved, profile_username')
+      .select('id, name, rating, comment, created_at, approved, hide_comment, profile_username')
       .eq('approved', true)
       .is('profile_username', null)
       .order('created_at', { ascending: false })
+
+    if (error && /hide_comment/i.test(error.message || '')) {
+      const retry = await admin
+        .from('reviews')
+        .select('id, name, rating, comment, created_at, approved, profile_username')
+        .eq('approved', true)
+        .is('profile_username', null)
+        .order('created_at', { ascending: false })
+      data = (retry.data || []).map((row) => ({ ...row, hide_comment: false }))
+      error = retry.error
+    }
 
     if (error && /profile_username/i.test(error.message || '')) {
       const fallback = await admin
@@ -72,7 +125,7 @@ export async function GET(req: Request) {
         .select('id, name, rating, comment, created_at, approved')
         .eq('approved', true)
         .order('created_at', { ascending: false })
-      data = (fallback.data || []).map((row) => ({ ...row, profile_username: null }))
+      data = (fallback.data || []).map((row) => ({ ...row, profile_username: null, hide_comment: false }))
       error = fallback.error
     }
 
@@ -80,8 +133,17 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Could not load reviews' }, { status: 500 })
     }
 
+    const sanitized = (data || []).map((row) => {
+      const stripComment = row.hide_comment === true
+      return {
+        ...row,
+        hide_comment: stripComment,
+        comment: stripComment ? '' : String(row.comment || ''),
+      }
+    })
+
     return NextResponse.json(
-      { reviews: data || [] },
+      { reviews: sanitized },
       { headers: { 'Cache-Control': 'no-store' } }
     )
   } catch (err) {

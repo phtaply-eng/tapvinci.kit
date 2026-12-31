@@ -43,6 +43,7 @@ import {
   rejectOrderAction,
   resetViewsAsAdmin,
   toggleReviewApprovalAction,
+  toggleReviewCommentAction,
   toggleVipAction,
   updateOrderAction,
 } from './actions'
@@ -83,6 +84,7 @@ type ReviewRow = {
   comment: string
   created_at?: string | null
   approved?: boolean | null
+  hide_comment?: boolean | null
   profile_id?: string | null
   profile_username?: string | null
 }
@@ -377,6 +379,14 @@ export default function AdminPage() {
     const result = await toggleReviewApprovalAction(r.id, nextApproved)
     if (!result.ok) return showToast('Failed: ' + result.error)
     showToast(nextApproved ? 'Review approved and public' : 'Review hidden from public page')
+    fetchReviews()
+  }
+
+  const handleToggleReviewComment = async (r: ReviewRow) => {
+    const nextHide = r.hide_comment !== true
+    const result = await toggleReviewCommentAction(r.id, nextHide)
+    if (!result.ok) return showToast('Failed: ' + result.error)
+    showToast(nextHide ? 'Comment hidden (stars kept visible)' : 'Review comment visible again')
     fetchReviews()
   }
 
@@ -1365,6 +1375,11 @@ export default function AdminPage() {
                               PENDING
                             </span>
                           )}
+                          {r.hide_comment === true && (
+                            <span className="ml-2 text-[9px] font-semibold bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#E8C766] px-1.5 py-0.5 rounded align-middle">
+                              COMMENT HIDDEN (STARS ONLY)
+                            </span>
+                          )}
                         </td>
                         <td className="whitespace-nowrap">
                           {r.profile_username ? (
@@ -1383,12 +1398,15 @@ export default function AdminPage() {
                           </span>
                           <span className="ml-2 text-xs text-gray-400">({r.rating})</span>
                         </td>
-                        <td className="text-gray-300 max-w-xs truncate" title={r.comment}>{r.comment}</td>
+                        <td className={`text-gray-300 max-w-xs truncate ${r.hide_comment ? 'opacity-50 italic' : ''}`} title={r.comment}>{r.comment}</td>
                         <td className="text-gray-500 whitespace-nowrap">{formatDate(r.created_at)}</td>
                         <td>
-                          <div className="flex gap-1.5">
+                          <div className="flex flex-wrap gap-1.5">
                             <button onClick={() => handleToggleReviewApproval(r)} className="text-[11px] bg-[#1A1A1D]/80 backdrop-blur-xl border border-[#D4AF37]/40 text-[#D4AF37] hover:bg-[#D4AF37]/15 font-semibold px-2.5 py-1.5 rounded-lg transition">
-                              {r.approved === false ? 'Approve' : 'Hide'}
+                              {r.approved === false ? 'Approve' : 'Hide Review'}
+                            </button>
+                            <button onClick={() => void handleToggleReviewComment(r)} className="text-[11px] bg-[#1A1A1D]/80 backdrop-blur-xl border border-white/15 text-zinc-200 hover:border-[#D4AF37]/50 font-semibold px-2.5 py-1.5 rounded-lg transition">
+                              {r.hide_comment ? 'Show Comment' : 'Hide Comment'}
                             </button>
                             <button onClick={() => handleDeleteReview(r.id)} className="text-[11px] bg-[#1A1A1D]/80 backdrop-blur-xl border border-[#ef4444]/50 text-[#f87171] hover:bg-[#ef4444]/20 font-semibold px-2.5 py-1.5 rounded-lg transition">Delete</button>
                           </div>

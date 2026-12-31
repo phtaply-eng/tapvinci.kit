@@ -10,6 +10,7 @@ export type ProfileReview = {
   profile_id?: string | null
   profile_username?: string | null
   approved?: boolean | null
+  hide_comment?: boolean | null
 }
 
 export type Profile = {
@@ -20,6 +21,8 @@ export type Profile = {
   show_views?: boolean
   /** Admin-controlled visibility for per-profile 5-star reviews. */
   show_reviews?: boolean
+  /** Admin-controlled visibility for review comments (stars stay visible). */
+  show_review_comments?: boolean
   username: string
   name: string
   title?: string

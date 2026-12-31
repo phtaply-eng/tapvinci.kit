@@ -9,10 +9,16 @@ const ROUNDED_STAR_PATH =
 export function SingleStarSVG({
   size = 14,
   color = '#D4AF37',
+  filled = true,
+  stroke,
+  strokeWidth = 1.6,
   className = '',
 }: {
   size?: number
   color?: string
+  filled?: boolean
+  stroke?: string
+  strokeWidth?: number
   className?: string
 }) {
   return (
@@ -20,7 +26,11 @@ export function SingleStarSVG({
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill={color}
+      fill={filled ? color : 'none'}
+      stroke={stroke ?? (filled ? 'none' : color)}
+      strokeWidth={stroke || !filled ? strokeWidth : 0}
+      strokeLinejoin="round"
+      strokeLinecap="round"
       className={`shrink-0 ${className}`}
       aria-hidden="true"
     >

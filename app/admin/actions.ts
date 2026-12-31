@@ -97,6 +97,7 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'show_youtube',
   'show_verified_badge',
   'show_reviews',
+  'show_review_comments',
   'taps',
   'tap_count',
   'streak',
@@ -256,6 +257,7 @@ export type AdminReviewRecord = {
   comment: string
   created_at?: string | null
   approved?: boolean | null
+  hide_comment?: boolean | null
   profile_id?: string | null
   profile_username?: string | null
 }
@@ -351,6 +353,40 @@ export async function toggleReviewApprovalAction(
       .select('id')
 
     if (error) return { ok: false, error: error.message }
+    if (!data || data.length === 0) return { ok: false, error: 'Review not found.' }
+    return { ok: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export async function toggleReviewCommentAction(
+  reviewId: string,
+  hideComment: boolean
+): Promise<ActionResult> {
+  const id = typeof reviewId === 'string' ? reviewId.trim() : ''
+  if (!id) return { ok: false, error: 'Missing review id.' }
+
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  try {
+    const { data, error } = await auth.admin
+      .from('reviews')
+      .update({ hide_comment: hideComment })
+      .eq('id', id)
+      .select('id')
+
+    if (error) {
+      if (/hide_comment/i.test(error.message || '')) {
+        return {
+          ok: false,
+          error: 'Run supabase-review-hide-comment.sql in Supabase SQL Editor first to enable Hide Comment.',
+        }
+      }
+      return { ok: false, error: error.message }
+    }
     if (!data || data.length === 0) return { ok: false, error: 'Review not found.' }
     return { ok: true }
   } catch (error) {
@@ -837,13 +873,14 @@ export async function updateOrderAction(
     // Retry cleanly if an optional newer column is missing in live Supabase
     if (
       error &&
-      /show_verified_badge|show_reviews|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(
+      /show_verified_badge|show_reviews|show_review_comments|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(
         error.message
       )
     ) {
       const retryPatch: Record<string, unknown> = { ...patch }
       if (/show_verified_badge/i.test(error.message)) delete retryPatch.show_verified_badge
       if (/show_reviews/i.test(error.message)) delete retryPatch.show_reviews
+      if (/show_review_comments/i.test(error.message)) delete retryPatch.show_review_comments
       if (/youtube_url/i.test(error.message)) delete retryPatch.youtube_url
       if (/show_youtube/i.test(error.message)) delete retryPatch.show_youtube
       if (/tap_count/i.test(error.message)) delete retryPatch.tap_count

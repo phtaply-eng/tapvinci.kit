@@ -17,8 +17,16 @@ type Props = {
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''
 
+const RATING_LABELS: Record<number, string> = {
+  1: 'Far from great',
+  2: 'Not great',
+  3: 'Good',
+  4: 'Great',
+  5: 'Exceptional',
+}
+
 /**
- * Interactive visitor "Leave a Review ★" modal opened directly from `/[username]`.
+ * Frosted glass Bento "Leave a Review" modal opened directly from `/[username]`.
  * Always inserts with `approved: false` through rate-limited `POST /api/reviews`.
  */
 export default function ProfileReviewModal({
@@ -114,6 +122,7 @@ export default function ProfileReviewModal({
   if (!isOpen || typeof document === 'undefined') return null
 
   const activeStars = hoverRating || rating
+  const sentimentLabel = RATING_LABELS[activeStars] || 'Exceptional'
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -123,7 +132,7 @@ export default function ProfileReviewModal({
     const cleanName = name.trim()
     const cleanComment = comment.trim()
     if (cleanName.length < 2 || cleanName.length > 50) {
-      setError('Please enter your name (2–50 characters).')
+      setError('Please enter your name or nickname (2–50 characters).')
       return
     }
     if (rating < 1 || rating > 5) {
@@ -172,22 +181,22 @@ export default function ProfileReviewModal({
       aria-modal="true"
       aria-labelledby="profile-review-modal-title"
       onClick={() => !submitting && onClose()}
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`relative w-full max-w-[360px] rounded-3xl border p-6 shadow-2xl transition-colors ${
+        className={`relative w-full max-w-[380px] rounded-3xl border p-6 sm:p-7 backdrop-blur-xl transition-colors ${
           isDark
-            ? 'border-[#2A2A2A] bg-[#121214] text-white'
-            : 'border-gray-200 bg-white text-gray-900'
+            ? 'border-white/[0.09] bg-[#121214]/90 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_28px_80px_rgba(0,0,0,0.78)]'
+            : 'border-gray-900/[0.08] bg-white/95 text-gray-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_24px_70px_rgba(0,0,0,0.14)]'
         }`}
       >
-        <div className="flex items-start justify-between gap-3 mb-4">
+        <div className="flex items-start justify-between gap-3 mb-5">
           <div>
-            <h3 id="profile-review-modal-title" className="text-lg font-bold leading-snug">
+            <h3 id="profile-review-modal-title" className="text-[19px] font-bold tracking-tight leading-snug">
               Leave a Review
             </h3>
-            <p className={`text-[11px] mt-0.5 ${isDark ? 'text-zinc-400' : 'text-gray-500'}`}>
+            <p className={`text-xs mt-1 ${isDark ? 'text-zinc-400' : 'text-gray-500'}`}>
               Share your experience with {profileName || `@${profileUsername}`}
             </p>
           </div>
@@ -195,10 +204,10 @@ export default function ProfileReviewModal({
             type="button"
             onClick={() => !submitting && onClose()}
             aria-label="Close"
-            className={`flex h-8 w-8 items-center justify-center rounded-full text-xs transition ${
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs transition ${
               isDark
-                ? 'bg-[#1E1E20] text-zinc-400 hover:text-white'
-                : 'bg-gray-100 text-gray-500 hover:text-gray-900'
+                ? 'border-white/10 bg-white/[0.05] text-zinc-400 hover:bg-white/[0.1] hover:text-white'
+                : 'border-gray-200 bg-gray-100/80 text-gray-500 hover:bg-gray-200/80 hover:text-gray-900'
             }`}
           >
             ✕
@@ -206,19 +215,19 @@ export default function ProfileReviewModal({
         </div>
 
         {submitted ? (
-          <div className="space-y-4 py-2 text-center">
+          <div className="space-y-5 py-3 text-center">
             <div
               className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border"
               style={{
-                borderColor: `${accentColor}66`,
-                background: `${accentColor}1A`,
+                borderColor: `${accentColor}55`,
+                background: `${accentColor}16`,
                 color: accentColor,
               }}
             >
               <i className="fa-solid fa-check text-lg" aria-hidden="true" />
             </div>
-            <div className="space-y-1">
-              <p className="text-sm font-bold">Thank you for your review!</p>
+            <div className="space-y-1.5">
+              <p className="text-base font-bold">Thank you for your review</p>
               <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-gray-500'}`}>
                 Your feedback has been received and is pending TapVinci admin approval before appearing on this card.
               </p>
@@ -226,51 +235,80 @@ export default function ProfileReviewModal({
             <button
               type="button"
               onClick={onClose}
-              className="w-full rounded-xl py-3 text-xs font-bold transition hover:brightness-110"
+              className="w-full rounded-2xl py-3 text-xs font-bold shadow-[0_8px_22px_rgba(0,0,0,0.22)] transition hover:brightness-105 active:scale-[0.99]"
               style={{ background: buttonGradient, color: buttonText }}
             >
               Done
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Interactive 1-5 Star Selector */}
-            <div>
-              <span
-                className={`mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] ${
-                  isDark ? 'text-zinc-400' : 'text-gray-500'
+          <form onSubmit={handleSubmit} className="space-y-5">
+            {/* Unboxed Google-Style Star Selector + Sentiment Label */}
+            <div
+              className={`rounded-2xl border px-4 py-4 text-center ${
+                isDark
+                  ? 'border-white/[0.07] bg-white/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'
+                  : 'border-gray-900/[0.06] bg-gray-900/[0.025] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]'
+              }`}
+            >
+              <p
+                className={`text-xs font-medium ${
+                  isDark ? 'text-zinc-300' : 'text-gray-700'
                 }`}
               >
-                Your Rating
-              </span>
-              <div className="flex items-center gap-1.5">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    onMouseEnter={() => setHoverRating(star)}
-                    onMouseLeave={() => setHoverRating(0)}
-                    onClick={() => setRating(star)}
-                    aria-label={`Rate ${star} star${star === 1 ? '' : 's'}`}
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-transform hover:scale-105 active:scale-95 ${
-                      isDark
-                        ? 'border-white/10 bg-[#1A1A1D]'
-                        : 'border-gray-200 bg-gray-50'
-                    }`}
-                    style={{
-                      borderColor: star <= activeStars ? 'rgba(212, 175, 55, 0.5)' : undefined,
-                    }}
-                  >
-                    <SingleStarSVG
-                      size={18}
-                      color={star <= activeStars ? '#D4AF37' : isDark ? '#3F3F46' : '#D1D5DB'}
-                    />
-                  </button>
-                ))}
-                <span className="ml-1.5 text-xs font-bold text-[#D4AF37]">
-                  {rating}.0
-                </span>
+                How would you like to rate your experience?
+              </p>
+
+              <div
+                className="mt-3 flex items-center justify-center gap-2.5"
+                role="radiogroup"
+                aria-label="Star rating"
+              >
+                {[1, 2, 3, 4, 5].map((star) => {
+                  const isFilled = star <= activeStars
+                  return (
+                    <button
+                      key={star}
+                      type="button"
+                      role="radio"
+                      aria-checked={rating === star}
+                      onMouseEnter={() => setHoverRating(star)}
+                      onMouseLeave={() => setHoverRating(0)}
+                      onClick={() => setRating(star)}
+                      aria-label={`${star} star${star === 1 ? '' : 's'} — ${RATING_LABELS[star]}`}
+                      className="inline-flex items-center justify-center bg-transparent border-0 p-0.5 cursor-pointer transition-transform duration-150 hover:scale-110 active:scale-95 focus:outline-none"
+                    >
+                      <SingleStarSVG
+                        size={31}
+                        filled={isFilled}
+                        color="#D4AF37"
+                        stroke={
+                          isFilled
+                            ? '#D4AF37'
+                            : isDark
+                              ? 'rgba(255, 255, 255, 0.34)'
+                              : 'rgba(17, 24, 39, 0.28)'
+                        }
+                        strokeWidth={1.6}
+                        className={
+                          isFilled
+                            ? 'drop-shadow-[0_2px_8px_rgba(212,175,55,0.32)] transition-all duration-150'
+                            : 'transition-all duration-150'
+                        }
+                      />
+                    </button>
+                  )
+                })}
               </div>
+
+              <p
+                aria-live="polite"
+                className={`mt-2.5 text-xs font-semibold tracking-wide transition-colors ${
+                  isDark ? 'text-[#E8C766]' : 'text-[#8F6A00]'
+                }`}
+              >
+                {sentimentLabel}
+              </p>
             </div>
 
             {/* Honeypot hidden from real users */}
@@ -284,13 +322,13 @@ export default function ProfileReviewModal({
               className="hidden"
             />
 
-            <label className="block space-y-1">
+            <label className="block space-y-1.5">
               <span
-                className={`block text-[10px] font-bold uppercase tracking-[0.16em] ${
-                  isDark ? 'text-zinc-400' : 'text-gray-500'
+                className={`block text-[11px] font-semibold tracking-wide ${
+                  isDark ? 'text-zinc-300' : 'text-gray-700'
                 }`}
               >
-                Your Name
+                Name / Nickname
               </span>
               <input
                 value={name}
@@ -298,20 +336,20 @@ export default function ProfileReviewModal({
                 minLength={2}
                 maxLength={50}
                 required
-                placeholder="e.g. Alex Santos"
-                className={`h-10 w-full rounded-xl border px-3 text-sm outline-none transition ${
+                placeholder="e.g. Shua Vallinas"
+                className={`h-11 w-full rounded-2xl border px-3.5 text-sm outline-none transition ${
                   isDark
-                    ? 'border-white/10 bg-[#0A0A0C] text-white placeholder:text-zinc-600 focus:border-[#D4AF37]'
-                    : 'border-gray-200 bg-gray-50 text-gray-900 placeholder:text-gray-400 focus:border-gray-400'
+                    ? 'border-white/[0.09] bg-white/[0.04] text-white placeholder:text-zinc-500 focus:border-[#D4AF37]/70 focus:bg-white/[0.06]'
+                    : 'border-gray-200 bg-gray-50/80 text-gray-900 placeholder:text-gray-400 focus:border-gray-400 focus:bg-white'
                 }`}
               />
             </label>
 
-            <label className="block space-y-1">
+            <label className="block space-y-1.5">
               <div className="flex items-center justify-between">
                 <span
-                  className={`text-[10px] font-bold uppercase tracking-[0.16em] ${
-                    isDark ? 'text-zinc-400' : 'text-gray-500'
+                  className={`text-[11px] font-semibold tracking-wide ${
+                    isDark ? 'text-zinc-300' : 'text-gray-700'
                   }`}
                 >
                   Short Review
@@ -328,10 +366,10 @@ export default function ProfileReviewModal({
                 rows={3}
                 required
                 placeholder="Share a quick thought (at least 10 characters)..."
-                className={`w-full rounded-xl border p-3 text-sm outline-none transition ${
+                className={`w-full rounded-2xl border p-3.5 text-sm outline-none transition resize-none ${
                   isDark
-                    ? 'border-white/10 bg-[#0A0A0C] text-white placeholder:text-zinc-600 focus:border-[#D4AF37]'
-                    : 'border-gray-200 bg-gray-50 text-gray-900 placeholder:text-gray-400 focus:border-gray-400'
+                    ? 'border-white/[0.09] bg-white/[0.04] text-white placeholder:text-zinc-500 focus:border-[#D4AF37]/70 focus:bg-white/[0.06]'
+                    : 'border-gray-200 bg-gray-50/80 text-gray-900 placeholder:text-gray-400 focus:border-gray-400 focus:bg-white'
                 }`}
               />
             </label>
@@ -339,7 +377,7 @@ export default function ProfileReviewModal({
             {TURNSTILE_SITE_KEY && <div ref={turnstileRef} className="flex justify-center" />}
 
             {error && (
-              <p className="rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+              <p className="rounded-2xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
                 {error}
               </p>
             )}
@@ -347,10 +385,10 @@ export default function ProfileReviewModal({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full rounded-xl py-3 text-xs font-bold transition hover:brightness-110 disabled:opacity-50"
+              className="w-full rounded-2xl py-3 text-xs font-bold tracking-wide shadow-[0_8px_20px_rgba(0,0,0,0.22)] transition hover:brightness-105 active:scale-[0.99] disabled:opacity-50"
               style={{ background: buttonGradient, color: buttonText }}
             >
-              {submitting ? 'Submitting...' : 'Submit Review ★'}
+              {submitting ? 'Submitting...' : 'Submit Review'}
             </button>
           </form>
         )}

@@ -723,6 +723,10 @@ export default function TaplyTemplate({
         >
           {approvedReviews.map((rev) => {
             const safeRating = Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 5)))
+            const showComment =
+              localProfile.show_review_comments !== false &&
+              rev.hide_comment !== true &&
+              Boolean(String(rev.comment || '').trim())
             const revDate = rev.created_at
               ? new Date(rev.created_at).toLocaleDateString(undefined, {
                   month: 'short',
@@ -731,19 +735,24 @@ export default function TaplyTemplate({
                 })
               : ''
             return (
-              <article key={rev.id} className="taply-bento-card">
+              <article
+                key={rev.id}
+                className={`taply-bento-card ${showComment ? '' : 'is-star-only'}`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <StarRatingSVG
                     rating={safeRating}
-                    size={12}
+                    size={showComment ? 12 : 14}
                     isDark={isDark}
                     fillColor="#D4AF37"
                   />
-                  <span className="taply-bento-quote-mark" aria-hidden="true">
-                    &ldquo;
-                  </span>
+                  {showComment && (
+                    <span className="taply-bento-quote-mark" aria-hidden="true">
+                      &ldquo;
+                    </span>
+                  )}
                 </div>
-                <p className="taply-bento-quote">{rev.comment}</p>
+                {showComment && <p className="taply-bento-quote">{rev.comment}</p>}
                 <div className="taply-bento-footer">
                   <span className="taply-bento-author">{rev.name}</span>
                   {revDate && (

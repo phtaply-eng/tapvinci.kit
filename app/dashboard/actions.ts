@@ -54,6 +54,7 @@ const PROTECTED_KEYS = [
   'streak_count',
   'last_tap_date',
   'show_reviews',
+  'show_review_comments',
 ] as const
 
 function toErrorInfo(error: {

@@ -22,6 +22,7 @@ import {
   saveAdminPaymentSettingsAction,
   toggleNfcProgrammedAction,
   toggleReviewApprovalAction,
+  toggleReviewCommentAction,
   unclaimAndDeleteTestProfileAction,
   unclaimCardAction,
   updateOrderAction,
@@ -68,6 +69,7 @@ type Review = {
   comment: string
   created_at?: string | null
   approved?: boolean | null
+  hide_comment?: boolean | null
   profile_id?: string | null
   profile_username?: string | null
 }
@@ -1519,6 +1521,13 @@ function FeedbacksSection({ profiles, reviews, loading, reload, toast, onProfile
     toast(nextApproved ? 'Review approved and public' : 'Review hidden from public')
     reload()
   }
+  const toggleComment = async (r: Review) => {
+    const nextHide = r.hide_comment !== true
+    const result = await toggleReviewCommentAction(r.id, nextHide)
+    if (!result.ok) return toast('Failed: ' + result.error)
+    toast(nextHide ? 'Comment hidden (stars kept visible)' : 'Review comment visible again')
+    reload()
+  }
   const handleToggleProfileReviews = async () => {
     if (!selectedProfile?.id || togglingShowReviews) return
     const nextShow = selectedProfile.show_reviews === false
@@ -1528,6 +1537,20 @@ function FeedbacksSection({ profiles, reviews, loading, reload, toast, onProfile
     if (!res.ok) return toast('Could not update profile: ' + res.error)
     onProfileUpdated(res.profile as AdminProfileRow)
     toast(nextShow ? `Reviews enabled on /${selectedProfile.username}` : `Reviews hidden on /${selectedProfile.username}`)
+  }
+  const handleToggleProfileComments = async () => {
+    if (!selectedProfile?.id || togglingShowReviews) return
+    const nextShowComments = selectedProfile.show_review_comments === false
+    setTogglingShowReviews(true)
+    const res = await updateOrderAction(selectedProfile.id, { show_review_comments: nextShowComments })
+    setTogglingShowReviews(false)
+    if (!res.ok) return toast('Could not update profile: ' + res.error)
+    onProfileUpdated(res.profile as AdminProfileRow)
+    toast(
+      nextShowComments
+        ? `Review comments visible on /${selectedProfile.username}`
+        : `All review comments hidden (stars kept) on /${selectedProfile.username}`
+    )
   }
 
   return (
@@ -1593,7 +1616,7 @@ function FeedbacksSection({ profiles, reviews, loading, reload, toast, onProfile
               </b>
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={togglingShowReviews}
@@ -1605,6 +1628,16 @@ function FeedbacksSection({ profiles, reviews, loading, reload, toast, onProfile
                 : selectedProfile.show_reviews === false
                   ? 'Show Reviews on Card'
                   : 'Hide Reviews on Card'}
+            </button>
+            <button
+              type="button"
+              disabled={togglingShowReviews}
+              onClick={() => void handleToggleProfileComments()}
+              className="ac-mini !h-8"
+            >
+              {selectedProfile.show_review_comments === false
+                ? 'Show Comments (Stars + Text)'
+                : 'Hide All Comments (Stars Only)'}
             </button>
             <a
               href={`/${selectedProfile.username}`}
@@ -1654,6 +1687,11 @@ function FeedbacksSection({ profiles, reviews, loading, reload, toast, onProfile
                           PENDING / HIDDEN
                         </span>
                       )}
+                      {r.hide_comment === true && (
+                        <span className="ml-2 text-[9px] font-semibold bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#E8C766] px-1.5 py-0.5 rounded align-middle">
+                          COMMENT HIDDEN (STARS ONLY)
+                        </span>
+                      )}
                     </td>
                     <td className="whitespace-nowrap">
                       {r.profile_username ? (
@@ -1676,15 +1714,18 @@ function FeedbacksSection({ profiles, reviews, loading, reload, toast, onProfile
                       <span className="text-[#2A2A2A]">{'★'.repeat(Math.max(0, 5 - r.rating))}</span>
                     </td>
                     <td className="text-gray-300 max-w-md">
-                      <p className="line-clamp-2" title={r.comment}>
+                      <p className={`line-clamp-2 ${r.hide_comment ? 'opacity-50 italic' : ''}`} title={r.comment}>
                         {r.comment}
                       </p>
                     </td>
                     <td className="text-[#A1A1A1] whitespace-nowrap">{dateText(r.created_at)}</td>
                     <td>
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
                         <button onClick={() => hide(r)} className="ac-mini">
-                          {r.approved === false ? 'Approve / Show' : 'Hide'}
+                          {r.approved === false ? 'Approve / Show' : 'Hide Review'}
+                        </button>
+                        <button onClick={() => void toggleComment(r)} className="ac-mini ac-mini-gold">
+                          {r.hide_comment ? 'Show Comment' : 'Hide Comment'}
                         </button>
                         <button onClick={() => del(r.id)} className="ac-mini ac-mini-red">
                           Delete
