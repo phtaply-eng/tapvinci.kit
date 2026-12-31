@@ -1574,8 +1574,8 @@ export default function TaplyTemplate({
             {gallerySection}
             {quickActionsSection}
             {socialsSection}
-            {reviewsSection}
             {contactSection}
+            {reviewsSection}
             {footerSection}
           </main>
         </div>
