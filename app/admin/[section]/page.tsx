@@ -3,11 +3,16 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { QRCodeSVG } from 'qrcode.react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import AdminProfileEditModal from '@/components/admin/AdminProfileEditModal'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
 import BusinessProfilesSection from '@/components/admin/BusinessProfilesSection'
+import {
+  TapVinciQR,
+  buildQrPrintMarkup,
+  downloadTapVinciQrPng,
+  renderTapVinciQrPngBlob,
+} from '@/components/admin/TapVinciQR'
 import {
   deleteReviewAction,
   generateCardAction,
@@ -81,31 +86,16 @@ const qrSrc = (url: string, size: number) =>
 const esc = (v: unknown) =>
   (v ?? '').toString().replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
 
-async function downloadQr(url: string, filename: string, toast: (m: string) => void) {
-  try {
-    const res = await fetch(qrSrc(url, 800))
-    if (!res.ok) throw new Error('QR request failed')
-    const href = URL.createObjectURL(await res.blob())
-    const a = document.createElement('a')
-    a.href = href
-    a.download = filename
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    URL.revokeObjectURL(href)
-    toast('QR downloaded')
-  } catch {
-    window.open(qrSrc(url, 800), '_blank', 'noopener')
-    toast('Opened QR in a new tab - right-click to save')
-  }
-}
-
-function printStand(title: string, sub: string, url: string) {
+function printStand(title: string, sub: string, url: string, svg: SVGSVGElement | null) {
   const w = window.open('', '_blank')
   if (!w) return false
+  const origin = typeof window !== 'undefined' ? window.location.origin : SITE_URL
+  const qrHtml = svg
+    ? `<div style="margin:28px auto 10px;display:flex;justify-content:center;">${buildQrPrintMarkup(svg, 340, origin)}</div>`
+    : `<img src="${qrSrc(url, 600)}" alt="QR code">`
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Arial,sans-serif;text-align:center;margin:0;padding:48px 24px;color:#111}
 h1{font-size:30px;margin:0 0 6px}p{color:#555;margin:6px 0}img{width:340px;height:340px;margin:28px auto 10px;display:block}.g{color:#9a7b1e}small{color:#888}</style></head>
-<body><h1>${esc(title)}</h1><p>${esc(sub)}</p><img src="${qrSrc(url, 600)}" alt="QR code"><small>${esc(url)}</small><p class="g"><b>Tap</b>Vinci &bull; Philippines</p></body></html>`)
+<body><h1>${esc(title)}</h1><p>${esc(sub)}</p>${qrHtml}<small>${esc(url)}</small><p class="g"><b>Tap</b>Vinci &bull; Philippines</p></body></html>`)
   w.document.close()
   w.focus()
   setTimeout(() => w.print(), 700)
@@ -114,36 +104,6 @@ h1{font-size:30px;margin:0 0 6px}p{color:#555;margin:6px 0}img{width:340px;heigh
 
 const copy = (text: string, toast: SP['toast']) =>
   navigator.clipboard.writeText(text).then(() => toast('Copied!'), () => toast('Copy failed'))
-
-async function svgToPngBlob(svg: SVGSVGElement, size = 1024): Promise<Blob> {
-  const clone = svg.cloneNode(true) as SVGSVGElement
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-  clone.setAttribute('width', String(size))
-  clone.setAttribute('height', String(size))
-  const source = new XMLSerializer().serializeToString(clone)
-  const objectUrl = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }))
-  try {
-    const image = new Image()
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve()
-      image.onerror = () => reject(new Error('Could not render the QR image.'))
-      image.src = objectUrl
-    })
-    const canvas = document.createElement('canvas')
-    canvas.width = size
-    canvas.height = size
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Canvas is unavailable in this browser.')
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, size, size)
-    ctx.drawImage(image, 0, 0, size, size)
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-    if (!blob) throw new Error('Could not create the PNG.')
-    return blob
-  } finally {
-    URL.revokeObjectURL(objectUrl)
-  }
-}
 
 function Card({ title, sub, children, right }: { title: string; sub?: string; children: ReactNode; right?: ReactNode }) {
   return (
@@ -362,7 +322,7 @@ function CardsSection({ profiles, cards, loading, reload, toast, onProfileUpdate
 
     setImgBusy(true)
     try {
-      const png = svgToPngBlob(svg)
+      const png = renderTapVinciQrPngBlob(svg)
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
       setImgCopied(true)
       if (copiedTimer.current) clearTimeout(copiedTimer.current)
@@ -449,14 +409,9 @@ function CardsSection({ profiles, cards, loading, reload, toast, onProfileUpdate
         const cardCode = linked?.card_code || 'UNASSIGNED'
         const profileUrl = `${SITE_URL}/${p.username}`
         const svgEl = document.querySelector(`[data-pq-qr="${CSS.escape(p.username)}"]`) as SVGSVGElement | null
+        const origin = typeof window !== 'undefined' ? window.location.origin : SITE_URL
         const svgMarkup = svgEl
-          ? (() => {
-              const clone = svgEl.cloneNode(true) as SVGSVGElement
-              clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-              clone.setAttribute('width', '132')
-              clone.setAttribute('height', '132')
-              return new XMLSerializer().serializeToString(clone)
-            })()
+          ? buildQrPrintMarkup(svgEl, 132, origin)
           : `<img src="${qrSrc(profileUrl, 240)}" width="132" height="132" alt="QR" />`
         const hasDelivery = Boolean(
           p.delivery_name || p.delivery_phone || p.delivery_address || p.delivery_courier || p.delivery_note
@@ -648,14 +603,7 @@ function CardsSection({ profiles, cards, loading, reload, toast, onProfileUpdate
                       </td>
                       <td>
                         <div className="inline-flex rounded bg-white p-1">
-                          <QRCodeSVG
-                            data-pq-qr={p.username}
-                            value={profileUrl}
-                            size={48}
-                            level="M"
-                            bgColor="#ffffff"
-                            fgColor="#050505"
-                          />
+                          <TapVinciQR value={profileUrl} size={48} dataPqQr={p.username} />
                         </div>
                       </td>
                       <td>
@@ -840,13 +788,9 @@ function CardsSection({ profiles, cards, loading, reload, toast, onProfileUpdate
                       </td>
                       <td className="text-[12px] whitespace-nowrap">{PKG[pkgOf(p)].label}</td>
                       <td>
-                        <img
-                          src={qrSrc(url, 96)}
-                          alt={`QR for ${p.username}`}
-                          width={48}
-                          height={48}
-                          className="rounded bg-white p-0.5"
-                        />
+                        <div className="inline-flex rounded bg-white p-0.5">
+                          <TapVinciQR value={url} size={48} dataClientQr={p.username} />
+                        </div>
                       </td>
                       <td>
                         <div className="flex gap-1.5 flex-wrap items-center">
@@ -862,7 +806,12 @@ function CardsSection({ profiles, cards, loading, reload, toast, onProfileUpdate
                             <i className="fa-solid fa-arrow-up-right-from-square" />
                           </button>
                           <button
-                            onClick={() => downloadQr(url, `${p.username}-tapvinci-qr.png`, toast)}
+                            onClick={() => {
+                              const svgEl = document.querySelector(
+                                `[data-client-qr="${CSS.escape(p.username)}"]`
+                              ) as SVGSVGElement | null
+                              void downloadTapVinciQrPng(svgEl, `${p.username}-tapvinci-qr.png`, toast)
+                            }}
                             title="Download QR"
                             aria-label="Download QR"
                             className="ac-icon ac-icon-gold"
@@ -1153,7 +1102,7 @@ function CardsSection({ profiles, cards, loading, reload, toast, onProfileUpdate
 
             <div className="admin-qr-print">
               <div className="admin-qr-white-box">
-                <QRCodeSVG ref={qrSvgRef} value={cardUrl} size={228} level="M" bgColor="#ffffff" fgColor="#050505" />
+                <TapVinciQR ref={qrSvgRef} value={cardUrl} size={228} />
               </div>
               <p className="admin-qr-caption text-[12px] font-bold text-white mt-3 tracking-[2px]">{qrCard}</p>
               <p className="admin-qr-caption text-[11px] text-[#A1A1A1] mt-1 break-all max-w-[300px] mx-auto">{cardUrl}</p>
@@ -1330,6 +1279,7 @@ function CardsSection({ profiles, cards, loading, reload, toast, onProfileUpdate
 function ReviewStandsSection({ toast }: SP) {
   const [url, setUrl] = useState(`${SITE_URL}/reviews`)
   const [title, setTitle] = useState('Loved your TapVinci card?')
+  const reviewQrSvgRef = useRef<SVGSVGElement | null>(null)
   const ok = /^https?:\/\//i.test(url.trim())
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1360,7 +1310,7 @@ function ReviewStandsSection({ toast }: SP) {
           </button>
           <button
             disabled={!ok}
-            onClick={() => downloadQr(url.trim(), 'tapvinci-review-qr.png', toast)}
+            onClick={() => void downloadTapVinciQrPng(reviewQrSvgRef.current, 'tapvinci-review-qr.png', toast)}
             className="ac-mini ac-mini-gold !h-10 disabled:opacity-40"
           >
             Download QR
@@ -1368,7 +1318,7 @@ function ReviewStandsSection({ toast }: SP) {
           <button
             disabled={!ok}
             onClick={() => {
-              if (!printStand(title || 'Leave a review', 'Scan to leave a quick review', url.trim()))
+              if (!printStand(title || 'Leave a review', 'Scan to leave a quick review', url.trim(), reviewQrSvgRef.current))
                 toast('Allow pop-ups to print')
             }}
             className="ac-mini ac-mini-gold !h-10 disabled:opacity-40"
@@ -1383,7 +1333,9 @@ function ReviewStandsSection({ toast }: SP) {
           <p className="font-bold text-lg leading-tight">{title || 'Leave a review'}</p>
           <p className="text-[12px] text-neutral-500 mt-1">Scan to leave a quick review</p>
           {ok ? (
-            <img src={qrSrc(url.trim(), 480)} alt="Review QR code" width={220} height={220} className="mx-auto mt-4" />
+            <div className="mt-4 flex justify-center">
+              <TapVinciQR ref={reviewQrSvgRef} value={url.trim()} size={220} />
+            </div>
           ) : (
             <div className="h-[220px] flex items-center justify-center text-sm text-neutral-400">Enter a link</div>
           )}
@@ -1418,13 +1370,9 @@ function DemosSection({ profiles, loading, reload, toast }: SP) {
           <Card key={item.key} title={item.title} sub={item.sub}>
             {item.row ? (
               <div className="flex flex-wrap items-center gap-4">
-                <img
-                  src={qrSrc(`${SITE_URL}/${item.row.username}`, 360)}
-                  alt={`${item.row.username} QR`}
-                  width={120}
-                  height={120}
-                  className="rounded-xl bg-white p-1.5 shrink-0"
-                />
+                <div className="rounded-xl bg-white p-1.5 shrink-0">
+                  <TapVinciQR value={`${SITE_URL}/${item.row.username}`} size={120} />
+                </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-bold text-white">{nameOf(item.row)}</p>
                   <p className="text-[11px] text-[#6B7280] break-all mt-0.5">
@@ -1468,7 +1416,9 @@ function DemosSection({ profiles, loading, reload, toast }: SP) {
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {list.map((p) => (
               <li key={p.username} className="flex items-center gap-3 rounded-xl bg-[#0A0A0A] border border-[#1E1E1E] p-2.5">
-                <img src={qrSrc(`${SITE_URL}/${p.username}`, 120)} alt="" width={44} height={44} className="rounded bg-white p-0.5 shrink-0" />
+                <div className="rounded bg-white p-0.5 shrink-0">
+                  <TapVinciQR value={`${SITE_URL}/${p.username}`} size={44} />
+                </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-semibold truncate">{nameOf(p)}</p>
                   <p className="text-[11px] text-[#A1A1A1] truncate">

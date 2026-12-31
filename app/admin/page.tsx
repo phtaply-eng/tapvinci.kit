@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import NextImage from 'next/image'
 import { useRouter } from 'next/navigation'
@@ -7,6 +7,7 @@ import { RotateCcw } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import AdminProfileEditModal from '@/components/admin/AdminProfileEditModal'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
+import { TapVinciQR, downloadTapVinciQrPng } from '@/components/admin/TapVinciQR'
 import {
   DEFAULT_ADMIN_FILTERS,
   FULFILLMENT_STAGES,
@@ -206,6 +207,7 @@ export default function AdminPage() {
   const [showQRModal, setShowQRModal] = useState(false)
   const [selectedProfile, setSelectedProfile] = useState<Row | null>(null)
   const [qrUrl, setQrUrl] = useState('')
+  const modalQrSvgRef = useRef<SVGSVGElement | null>(null)
 
   const [receiptModal, setReceiptModal] = useState<{ isOpen: boolean, url: string, username: string } | null>(null)
   const [shipModalProfile, setShipModalProfile] = useState<Row | null>(null)
@@ -407,24 +409,7 @@ export default function AdminPage() {
 
   async function downloadQR() {
     if (!selectedProfile) return
-    const apiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=800x800&margin=10&format=png&data=${encodeURIComponent(qrUrl)}`
-    try {
-      const res = await fetch(apiUrl)
-      if (!res.ok) throw new Error('QR request failed')
-      const blob = await res.blob()
-      const objectUrl = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = objectUrl
-      a.download = `${selectedProfile.username}-tapvinci-qr.png`
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      URL.revokeObjectURL(objectUrl)
-      showToast('QR downloaded')
-    } catch {
-      window.open(apiUrl, '_blank', 'noopener')
-      showToast('Opened QR in a new tab - right-click to save')
-    }
+    await downloadTapVinciQrPng(modalQrSvgRef.current, `${selectedProfile.username}-tapvinci-qr.png`, showToast)
   }
 
   function openDemoModal() {
@@ -1553,14 +1538,7 @@ export default function AdminPage() {
 
             <div className="admin-qr-print">
               <div className="admin-qr-white-box">
-                <NextImage
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=0&format=png&data=${encodeURIComponent(qrUrl)}`}
-                  alt={`QR code for ${qrUrl}`}
-                  width={228}
-                  height={228}
-                  className="w-full h-full"
-                  unoptimized
-                />
+                <TapVinciQR ref={modalQrSvgRef} value={qrUrl} size={228} />
               </div>
               <p className="text-[11px] text-[#D4AF37] mt-3 uppercase tracking-widest admin-qr-caption">{displayName(selectedProfile) || selectedProfile.username} • {themeLabel(selectedProfile)}</p>
             </div>
