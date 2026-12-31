@@ -1104,11 +1104,9 @@ export default function TaplyTemplate({
             target="_blank"
             rel="noreferrer"
             aria-label="Open in Google Maps"
-            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border border-[#4285F4]/60 bg-[#1A73E8] py-2 pl-2.5 pr-3.5 text-white shadow-[0_2px_12px_rgba(26,115,232,0.32)] transition-all duration-150 hover:bg-[#1967D2] active:scale-95"
+            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border border-[#4285F4]/35 bg-white py-2 px-4 text-[#1F1F1F] shadow-[0_2px_10px_rgba(66,133,244,0.12)] transition-all duration-150 hover:border-[#4285F4]/65 active:scale-95"
           >
-            <span className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
-              <GoogleMapsPinSVG size={12} />
-            </span>
+            <GoogleMapsPinSVG size={14} />
             <span className="whitespace-nowrap text-[11px] font-semibold leading-none">Google Maps</span>
           </a>
         )}
