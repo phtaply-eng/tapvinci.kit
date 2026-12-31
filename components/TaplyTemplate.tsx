@@ -25,6 +25,28 @@ import { type AuthChangeEvent } from '@supabase/supabase-js'
 
 const EditDrawer = dynamic(() => import('@/components/EditDrawer'), { ssr: false })
 
+function ReviewVerifiedBadgeSVG() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="13"
+      height="13"
+      className="shrink-0 drop-shadow-[0_0_5px_rgba(37,211,102,0.4)]"
+      aria-label="Verified reviewer"
+      role="img"
+    >
+      <path
+        fill="#25D366"
+        d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34Z"
+      />
+      <path
+        fill="#FFFFFF"
+        d="M10.45 15.85a.9.9 0 0 1-.64-.26l-2.6-2.6a.9.9 0 1 1 1.27-1.27l1.96 1.96 5.08-5.08a.9.9 0 1 1 1.27 1.27l-5.7 5.72a.9.9 0 0 1-.64.26Z"
+      />
+    </svg>
+  )
+}
+
 function GalleryViewsPill({
   views,
   lightbox = false,
@@ -828,19 +850,17 @@ export default function TaplyTemplate({
             </span>
           )}
         </div>
-        {showComment && <p className="taply-bento-quote">{rev.comment}</p>}
+        {showComment ? (
+          <p className="taply-bento-quote">{rev.comment}</p>
+        ) : (
+          <p className="taply-bento-verified-label">Verified rating</p>
+        )}
         <div className="taply-bento-footer">
-          <span className="taply-bento-author">{rev.name}</span>
-          {revDate && (
-            <span className="taply-bento-date">
-              <i
-                className="fa-solid fa-circle-check text-[9px]"
-                style={{ color: secondary }}
-                aria-hidden="true"
-              />
-              {revDate}
-            </span>
-          )}
+          <div className="taply-bento-author-row">
+            <span className="taply-bento-author">{rev.name}</span>
+            <ReviewVerifiedBadgeSVG />
+          </div>
+          {revDate && <span className="taply-bento-date">{revDate}</span>}
         </div>
       </article>
     )
