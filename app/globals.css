@@ -1901,3 +1901,35 @@ html, body {
 .taply-all-reviews-surface .taply-bento-quote {
   -webkit-line-clamp: unset;
 }
+
+/* ========== HOMEPAGE TAP SANDBOX NFC RIPPLE ========== */
+.tv-sandbox-ripple {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin-left: -32px;
+  margin-top: -32px;
+  border-radius: 999px;
+  border: 2px solid rgba(212, 175, 55, 0.85);
+  box-shadow: 0 0 24px rgba(212, 175, 55, 0.45);
+  opacity: 0;
+  animation: tvSandboxRipple 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.tv-sandbox-ripple.is-delay-1 {
+  animation-delay: 0.16s;
+}
+.tv-sandbox-ripple.is-delay-2 {
+  animation-delay: 0.32s;
+}
+@keyframes tvSandboxRipple {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+}

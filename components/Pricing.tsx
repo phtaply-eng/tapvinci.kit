@@ -113,6 +113,7 @@ function PlanCard({
   kicker,
   price,
   priceNote,
+  roiNote,
   intro,
   features,
   cta,
@@ -126,6 +127,7 @@ function PlanCard({
   kicker: string
   price: string
   priceNote: string[]
+  roiNote?: string
   intro?: string
   features: PlanFeature[]
   cta: string
@@ -187,6 +189,12 @@ function PlanCard({
             </span>
           </div>
 
+          {roiNote && (
+            <p className="mt-3 text-[11px] font-medium leading-relaxed text-[#E8C766]/85">
+              {roiNote}
+            </p>
+          )}
+
           <div
             className={`my-6 h-px w-full bg-gradient-to-r ${
               featured
@@ -217,8 +225,17 @@ function PlanCard({
   )
 }
 
-export default function Pricing({ contactEmail = 'hello.tapvinci@gmail.com' }: { contactEmail?: string }) {
+export default function Pricing({
+  contactEmail = 'hello.tapvinci@gmail.com',
+  paidRealCount = 0,
+}: {
+  contactEmail?: string
+  paidRealCount?: number
+}) {
   const router = useRouter()
+  const remainingFounders =
+    paidRealCount >= 10 ? Math.max(0, 200 - paidRealCount) : 200
+  const foundersLeftLabel = `#${remainingFounders}/200 left`
 
   // Professional flow: the dashboard + PaymentModal handles both products.
   const handleSelect = (pkg: 'digital_only' | 'card_digital', price: '399' | '799') => {
@@ -235,7 +252,7 @@ export default function Pricing({ contactEmail = 'hello.tapvinci@gmail.com' }: {
       title="Digital Only"
       kicker="Starter Profile · Professionals"
       price="₱399"
-      priceNote={['one-time • Founders', 'Lifetime', '#200/200 left']}
+      priceNote={['one-time • Founders', 'Lifetime', foundersLeftLabel]}
       features={DIGITAL_FEATURES}
       cta="Start with Digital"
       ctaStyle="outline"
@@ -252,7 +269,8 @@ export default function Pricing({ contactEmail = 'hello.tapvinci@gmail.com' }: {
       title="Card + Digital"
       kicker="Professional · Complete Studio"
       price="₱799"
-      priceNote={['one-time • Founders', 'Lifetime', '#200/200 left']}
+      priceNote={['one-time • Founders', 'Lifetime', foundersLeftLabel]}
+      roiNote="500 paper cards = ₱2,500+ recurring · 1 TapVinci card = ₱799 once"
       intro="Everything in Digital Only, plus"
       features={CARD_FEATURES}
       cta="Get Card + Digital"

@@ -6,7 +6,7 @@ import UnifiedEditForm from '../../components/dashboard/UnifiedEditForm'
 import HamburgerMenu from '@/components/HamburgerMenu'
 import PaymentModal, { type PaymentSubmission, type PlanTier } from '../../components/PaymentModal'
 import { createClient } from '@/lib/supabase-browser'
-import { DEFAULT_SOCIALS, DEFAULT_VISIBLE } from '../../lib/profile-config'
+import { DEFAULT_SOCIALS, DEFAULT_VISIBLE, THEMES } from '../../lib/profile-config'
 import {
   clearGuestDrafts,
   dataUrlToFile,
@@ -125,7 +125,37 @@ export default function CreateProfileClient({
   useEffect(() => {
     const savedProfile = loadGuestProfileDraft()
     const savedPayment = loadGuestPaymentDraft()
-    setProfile(mergeDraftProfile(savedProfile))
+    const merged = mergeDraftProfile(savedProfile)
+
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search)
+      const paramName = params.get('name')?.trim() || ''
+      const paramUsername = (params.get('username') || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '')
+        .slice(0, 40)
+      const paramTheme = params.get('theme')?.trim().toLowerCase() || ''
+
+      const hasDraftName = Boolean(String(savedProfile?.name || '').trim())
+      const hasDraftUsername = Boolean(String(savedProfile?.username || '').trim())
+
+      if (paramName && !hasDraftName) {
+        merged.name = paramName
+      }
+      if (paramUsername && !hasDraftUsername) {
+        merged.username = paramUsername
+      }
+      if (paramTheme && (!savedProfile || (!hasDraftName && !hasDraftUsername))) {
+        const matchedTheme = THEMES.find((t) => t.id === paramTheme)
+        if (matchedTheme) {
+          merged.theme = matchedTheme.id
+          merged.accent_color = matchedTheme.hex
+        }
+      }
+    }
+
+    setProfile(merged)
     setPendingPaymentDraft(savedPayment)
     setHydrated(true)
   }, [])

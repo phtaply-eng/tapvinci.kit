@@ -5,6 +5,7 @@ import { Fraunces, DM_Sans } from 'next/font/google'
 import FaqAccordion from '../components/home/FaqAccordion'
 import ShareCard from '../components/home/ShareCard'
 import FlowSections from '../components/home/FlowSections'
+import TapSandbox from '../components/home/TapSandbox'
 import FlipCard from '../components/home/FlipCard'
 import { ICONS } from '../components/home/icons'
 import SiteFooter from '../components/SiteFooter'
@@ -12,6 +13,10 @@ import Dial from '../components/Dial'
 import HamburgerMenu from '../components/HamburgerMenu'
 import Pricing from '../components/Pricing'
 import IntroWrapper from '../components/IntroWrapper' // <-- NEW IMPORT
+import { createSupabaseAdmin } from '@/lib/supabase-admin'
+import { getPaymentStatus, isDemoProfile, type AdminProfileRow } from '@/lib/admin-helpers'
+
+export const revalidate = 60
 
 const fraunces = Fraunces({ subsets: ['latin'], style: ['normal', 'italic'], variable: '--font-fraunces', display: 'swap' })
 const dmSans = DM_Sans({ subsets: ['latin'], variable: '--font-dmsans', display: 'swap' })
@@ -67,7 +72,29 @@ function SectionHead({ label, title, id }: { label: string; title: string; id?: 
   )
 }
 
-export default function Home() {
+async function getRealPaidCount(): Promise<number> {
+  try {
+    const admin = createSupabaseAdmin()
+    const { data, error } = await admin
+      .from('profiles')
+      .select('username, is_demo, is_admin, role, is_active, payment_status')
+
+    if (error || !Array.isArray(data)) return 0
+
+    return (data as AdminProfileRow[]).filter(
+      (row) =>
+        row.is_active !== false &&
+        !isDemoProfile(row) &&
+        getPaymentStatus(row) === 'paid'
+    ).length
+  } catch {
+    return 0
+  }
+}
+
+export default async function Home() {
+  const paidRealCount = await getRealPaidCount()
+
   return (
     <IntroWrapper> {/* <-- WRAPPER ADDED HERE */}
       <main className={`tv-home ${fraunces.variable} ${dmSans.variable}`}>
@@ -133,6 +160,11 @@ export default function Home() {
 
         <div className="tv-divider" aria-hidden="true"><i /></div>
 
+        {/* 5. INTERACTIVE TAP SANDBOX */}
+        <TapSandbox />
+
+        <div className="tv-divider" aria-hidden="true"><i /></div>
+
         {/* 6. FOLLOW + SHARE */}
         <section className="tv-section" id="follow" aria-labelledby="follow-title">
           <div className="tv-wrap">
@@ -169,7 +201,7 @@ export default function Home() {
         <div className="tv-divider" aria-hidden="true"><i /></div>
 
          {/* 4b. PRICING (components/Pricing.tsx) */}
-        <Pricing contactEmail={CONTACT_EMAIL} />
+        <Pricing contactEmail={CONTACT_EMAIL} paidRealCount={paidRealCount} />
 
         <div className="tv-divider" aria-hidden="true"><i /></div>
 
