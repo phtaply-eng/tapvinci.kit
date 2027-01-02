@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase-server'
 import { ensureUserProfileExists } from '@/lib/ensure-profile'
 import { findLinkedPhysicalCard } from '@/lib/claim-card'
+import { claimProfileByVerifiedEmail } from '@/lib/claim-by-email'
 import { pickPrimaryOwnedProfile } from '@/lib/profile-ownership'
 import type { PlanTier } from '@/components/PaymentModal'
 import DashboardClient from './DashboardClient'
@@ -107,6 +108,22 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         .maybeSingle()
       if (byCardProfile) {
         resolvedProfile = byCardProfile as Record<string, any>
+      }
+    }
+  }
+
+  // If the signed-in user has no owned profile yet, auto-link any unowned
+  // admin pre-created profile matching their verified Google/email address.
+  if (!resolvedProfile) {
+    const claimedProfileId = await claimProfileByVerifiedEmail(user)
+    if (claimedProfileId) {
+      const { data: claimedRow } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', claimedProfileId)
+        .maybeSingle()
+      if (claimedRow) {
+        resolvedProfile = claimedRow as Record<string, any>
       }
     }
   }
