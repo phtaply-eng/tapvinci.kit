@@ -293,7 +293,7 @@ export default function Pricing({
     process.env.NEXT_PUBLIC_MESSENGER_LINK || 'https://m.me/tapvinci'
   ).trim()
   const inquiryPrefill =
-    "Hi TapVinci! I'd like to inquire about bulk/team NFC cards or custom branded card printing."
+    "Hi TapVinci! I'd like to inquire about bulk Black & White TapVinci NFC cards for our team or event."
   const messengerInquiryHref = (() => {
     try {
       const parsed = new URL(messengerBase)
@@ -331,25 +331,25 @@ export default function Pricing({
         {plans}
       </div>
 
-      {/* Teams, Events & Custom Branded Card Inquiry Tier */}
+      {/* Teams, Companies & Events Inquiry Tier */}
       <div className="mx-auto mt-10 max-w-[900px] rounded-[24px] border border-[#D4AF37]/30 bg-[#121214]/90 p-6 sm:p-8 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(212,175,55,0.1),0_20px_50px_rgba(0,0,0,0.45)]">
         <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
           <div className="max-w-xl space-y-2.5">
             <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#D4AF37]">
-              Teams &amp; Events
+              Bulk Orders
             </p>
             <h3 className="pv-serif text-2xl font-semibold text-white">
-              Teams, Companies &amp; Custom Card Design
+              Teams, Companies &amp; Events
             </h3>
             <p className="text-xs leading-relaxed text-zinc-400">
-              Need 5–100+ cards for your company, or custom logo printing? We customize card finishes and set up your whole team cleanly.
+              Need 5–100+ TapVinci Black or White NFC cards for your team, real estate group, or event? Message us for bulk rates and done-for-you setup.
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-[11px] font-medium text-zinc-300">
               {[
-                'Bulk pricing',
-                'Custom logo/brand card finish',
-                'Shared team setup',
-                'Priority PH fulfillment',
+                'Bulk discount pricing',
+                'Signature Black & White cards',
+                'Done-for-you team setup',
+                'Batch PH delivery (Lalamove / LBC)',
               ].map((perk) => (
                 <span key={perk} className="inline-flex items-center gap-1.5">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#D4AF37]" aria-hidden="true" />
@@ -364,12 +364,16 @@ export default function Pricing({
               href={messengerInquiryHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center rounded-full bg-[#D4AF37] px-6 py-3.5 text-center text-xs font-extrabold uppercase tracking-[0.14em] text-[#050505] shadow-[0_8px_28px_rgba(212,175,55,0.35)] transition hover:bg-[#E8C766] active:scale-[0.98]"
+              style={{
+                background: 'linear-gradient(135deg, #00B2FF 0%, #006AFF 55%, #7A5CFF 100%)',
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-full px-6 py-3.5 text-center text-xs font-bold uppercase tracking-[0.12em] text-white shadow-[0_8px_28px_rgba(0,106,255,0.42)] transition-all hover:brightness-110 active:scale-[0.98]"
             >
-              Inquire on Messenger →
+              <i className="fa-brands fa-facebook-messenger text-base" aria-hidden="true" />
+              <span>Inquire on Messenger</span>
             </a>
             <a
-              href={`mailto:${contactEmail}?subject=${encodeURIComponent('TapVinci Team / Custom Card Inquiry')}`}
+              href={`mailto:${contactEmail}?subject=${encodeURIComponent('TapVinci Team / Bulk Card Inquiry')}`}
               className="text-center text-[11px] font-medium text-zinc-400 underline-offset-2 hover:text-[#E8C766] hover:underline md:pr-2"
             >
               or email {contactEmail}
