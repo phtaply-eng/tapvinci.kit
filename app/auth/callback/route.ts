@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { claimCardForVerifiedUser } from '@/lib/claim-card'
+import { claimProfileByVerifiedEmail } from '@/lib/claim-by-email'
 import { ensureUserProfileExists } from '@/lib/ensure-profile'
 
 export async function GET(request: Request) {
@@ -114,6 +115,7 @@ export async function GET(request: Request) {
         try {
           const user = data?.user ?? (await supabase.auth.getUser()).data.user
           if (user) {
+            await claimProfileByVerifiedEmail(user)
             await ensureUserProfileExists(supabase, user)
           }
         } catch (bootstrapError) {

@@ -7,6 +7,7 @@ import { createClient } from '../../lib/supabase-server'
 import { createSupabaseAdmin } from '../../lib/supabase-admin'
 import TaplyTemplate from '../../components/TaplyTemplate'
 import { isProfileOwner } from '../../lib/profile-ownership'
+import { claimProfileByVerifiedEmail } from '../../lib/claim-by-email'
 import { isDemoProfile } from '../../lib/admin-helpers'
 import type { Profile, ProfileReview } from '../../lib/types'
 import ViewTracker from '../../components/ViewTracker'
@@ -447,6 +448,13 @@ export default async function UserPage({ params }: { params: { username: string 
     } = await supabaseServer.auth.getUser()
 
     if (user) {
+      if (profile.owner_id == null) {
+        const claimedId = await claimProfileByVerifiedEmail(user)
+        if (claimedId && claimedId === profile.id) {
+          profile.owner_id = user.id
+        }
+      }
+
       // Strict ownership: the signed-in account must be the profile itself or
       // its recorded owner. A session alone must never unlock editing.
       isOwner = isProfileOwner(user.id, profile, user.email)
