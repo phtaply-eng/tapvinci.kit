@@ -470,7 +470,7 @@ export default function CreateProfileClient({
       />
 
       <style jsx global>{`
-        .dashboard-slider-wrapper { overflow-x: clip !important; overflow-y: visible !important; display: block !important; }
+        .dashboard-slider-wrapper { overflow: hidden !important; display: block !important; }
         .dashboard-slider { height: auto !important; min-height: auto !important; align-items: flex-start !important; }
         .edit-panel { height: auto !important; min-height: auto !important; margin-bottom: 0 !important; }
         .live-panel { height: auto !important; min-height: auto !important; padding-bottom: 0 !important; margin-bottom: 0 !important; }
@@ -480,24 +480,21 @@ export default function CreateProfileClient({
         @media (max-width: 640px) { .live-panel .taply-gold-wrapper { padding: 18px 14px 56px !important; } }
       `}</style>
 
-      {!showLive && (
-        <button
-          onClick={() => setShowLive(true)}
-          className="floating-toggle-btn fixed bottom-6 right-6 z-[30] rounded-full border border-black/10 px-6 py-3.5 text-[12px] font-extrabold uppercase tracking-[0.15em] shadow-[0_8px_32px_rgba(212,175,55,0.4)] transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] md:bottom-8 md:right-8"
-          style={{ background: '#D4AF37', color: '#050505' }}
-        >
-          LIVE PREVIEW ↓
-        </button>
-      )}
-      {showLive && (
-        <button
-          onClick={() => setShowLive(false)}
-          className="floating-toggle-btn fixed bottom-6 right-6 z-[30] rounded-full border border-black/10 px-6 py-3.5 text-[12px] font-extrabold uppercase tracking-[0.15em] shadow-[0_8px_32px_rgba(212,175,55,0.4)] transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] md:bottom-8 md:right-8"
-          style={{ background: '#D4AF37', color: '#050505' }}
-        >
-          ↑ BACK TO EDIT
-        </button>
-      )}
+      {(() => {
+        const toggleLivePreview = (next: boolean) => {
+          setShowLive(next)
+          if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
+        }
+        return (
+          <button
+            onClick={() => toggleLivePreview(!showLive)}
+            className="floating-toggle-btn fixed bottom-6 right-6 z-[30] rounded-full border border-black/10 px-6 py-3.5 text-[12px] font-extrabold uppercase tracking-[0.15em] shadow-[0_8px_32px_rgba(212,175,55,0.4)] transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] md:bottom-8 md:right-8"
+            style={{ background: '#D4AF37', color: '#050505' }}
+          >
+            {showLive ? '↑ BACK TO EDIT' : 'LIVE PREVIEW ↓'}
+          </button>
+        )
+      })()}
 
       <div className="h-auto min-h-0 bg-[#050505] text-white" style={{ height: 'auto', minHeight: 0 }}>
         <div
@@ -514,7 +511,7 @@ export default function CreateProfileClient({
           >
             <div
               ref={editPanelRef}
-              className="h-auto min-h-0 w-[50%] flex-shrink-0 p-4 pb-24 sm:pb-10 lg:px-6"
+              className="h-auto min-h-0 w-[50%] flex-shrink-0 p-4 pb-28 sm:pb-14 lg:px-6"
               style={{ height: 'auto', minHeight: 0 }}
             >
               <div className="mx-auto h-auto min-h-0 max-w-3xl" style={{ height: 'auto', minHeight: 0 }}>

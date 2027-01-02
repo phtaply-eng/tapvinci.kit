@@ -315,25 +315,35 @@ export default function UnifiedEditForm({
     <div className="space-y-4">
       {/* HEADER */}
       {!embedded && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3 pr-12 sm:pr-0">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-zinc-500">
               Card Studio
             </p>
             <h1 className="mt-0.5 text-xl font-bold tracking-tight text-white">Edit Profile</h1>
           </div>
-          <span className="inline-flex items-center gap-2 self-start rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-[#D4AF37]">
-            <i className="fa-solid fa-briefcase" aria-hidden="true" />
-            Professional
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-[#D4AF37]">
+              <i className="fa-solid fa-briefcase" aria-hidden="true" />
+              Professional
+            </span>
+            <button
+              type="button"
+              onClick={() => void onSave()}
+              disabled={saving || uploading}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#D4AF37] px-3.5 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#050505] shadow-sm transition hover:bg-[#E8C766] active:scale-[0.98] disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : 'Save'}
+            </button>
+          </div>
         </div>
       )}
 
-      {/* STICKY APPLE SEGMENTED CONTROL */}
+      {/* APPLE SEGMENTED CONTROL */}
       <div
         role="tablist"
         aria-label="Profile editor sections"
-        className="sticky top-3 z-20 flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/[0.09] bg-[#0B0B0D]/85 p-1.5 backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.45)] [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+        className="flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/[0.08] bg-white/[0.03] p-1.5 backdrop-blur-md [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
       >
         {EDITOR_TABS.map((tab) => {
           const isActive = activeTab === tab.id
@@ -1292,8 +1302,8 @@ export default function UnifiedEditForm({
         </>
       )}
 
-      {/* REFINED STICKY BOTTOM SAVE BAR */}
-      <div className="sticky bottom-[74px] sm:bottom-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-white/[0.09] bg-[#0B0B0D]/85 p-2.5 pl-4 backdrop-blur-xl shadow-2xl">
+      {/* REFINED BOTTOM SAVE BAR */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-white/[0.09] bg-white/[0.04] p-3 backdrop-blur-md">
         <span className="truncate text-[11px] font-medium text-zinc-400">
           {uploading
             ? 'Uploading media...'
@@ -1305,7 +1315,7 @@ export default function UnifiedEditForm({
           type="button"
           onClick={() => void onSave()}
           disabled={saving || uploading}
-          className="shrink-0 rounded-xl bg-[#D4AF37] px-5 py-2.5 text-xs font-extrabold uppercase tracking-[0.12em] text-[#050505] shadow-[0_6px_20px_rgba(212,175,55,0.3)] transition hover:bg-[#E8C766] active:scale-[0.98] disabled:opacity-50"
+          className="w-full sm:w-auto shrink-0 rounded-xl bg-[#D4AF37] px-5 py-2.5 text-xs font-extrabold uppercase tracking-[0.12em] text-[#050505] shadow-[0_6px_20px_rgba(212,175,55,0.3)] transition hover:bg-[#E8C766] active:scale-[0.98] disabled:opacity-50"
         >
           {saving ? 'Saving...' : 'Save Profile'}
         </button>
