@@ -16,6 +16,7 @@ export type TutorialTopic =
   | 'about'
   | 'stats'
   | 'verified'
+  | 'live_status'
   | 'school'
   | 'year_level'
   | 'course'
@@ -76,6 +77,10 @@ const TOPIC_META: Record<TutorialTopic, { heading: string; subtitle: string }> =
   verified: {
     heading: 'How Verified Blue Check Works',
     subtitle: 'Blue trust badge next to your display name',
+  },
+  live_status: {
+    heading: 'How Live Status Pill Works',
+    subtitle: "Shows a live availability badge above Let's Connect",
   },
   school: {
     heading: 'How School Works',
@@ -837,6 +842,111 @@ export function FieldTutorialModal({ topic, onClose }: Props) {
             <FloatingCursor reducedMotion={reducedMotion} clicking={toggleClicking} style={toggleCursor} />
           </>
         )
+
+      case 'live_status': {
+        const pickedSecond = reducedMotion || (elapsed >= 3400 && elapsed < 8250)
+        const switchedTone = reducedMotion || (elapsed >= 5300 && elapsed < 8250)
+        const activeLabel = pickedSecond ? 'Open for bookings' : 'Available for projects'
+        const activeDot = switchedTone ? '#3B82F6' : '#22C55E'
+        const statusCursorClicking =
+          !reducedMotion &&
+          ((elapsed >= 3050 && elapsed < 3450) || (elapsed >= 4950 && elapsed < 5350))
+        const statusCursorStyle = reducedMotion
+          ? { left: '54%', top: '68%', opacity: 0 }
+          : elapsed >= 5750
+            ? { left: '52%', top: '68%', opacity: fadeOut ? 0 : 1 }
+            : elapsed >= 4200
+              ? { left: '78%', top: '26%', opacity: fadeOut ? 0 : 1 }
+              : { left: '66%', top: '14%', opacity: fadeOut ? 0 : 1 }
+
+        return (
+          <>
+            <div className={wrapCls}>
+              <div className="space-y-2 rounded-xl border border-zinc-800 bg-[#0d0d10] p-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[9.5px] font-semibold transition ${
+                      !pickedSecond
+                        ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#E8C766]'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-400'
+                    }`}
+                  >
+                    Available for projects
+                  </span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[9.5px] font-semibold transition ${
+                      pickedSecond
+                        ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#E8C766]'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-400'
+                    }`}
+                  >
+                    Open for bookings
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-zinc-500">
+                    Status Color
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { id: 'green', color: '#22C55E', active: !switchedTone },
+                      { id: 'gold', color: '#D4AF37', active: false },
+                      { id: 'blue', color: '#3B82F6', active: switchedTone },
+                      { id: 'amber', color: '#F59E0B', active: false },
+                    ].map((dot) => (
+                      <span
+                        key={dot.id}
+                        className={`inline-flex h-4 w-4 items-center justify-center rounded-full border ${
+                          dot.active ? 'border-white/50 bg-white/10' : 'border-zinc-800 bg-zinc-900'
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: dot.color }}
+                        />
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-zinc-800/90 bg-[#121214] p-4 text-center">
+                <TapVinciLogoBanner />
+                <p className="inline-flex items-center gap-1 text-sm font-bold text-white">
+                  TapVinci <BlueCheckIcon className="h-3.5 w-3.5" />
+                </p>
+                <div className="mt-3 flex justify-center">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 text-[10.5px] font-semibold text-white/95 backdrop-blur-md">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{
+                        backgroundColor: activeDot,
+                        boxShadow: `0 0 8px ${activeDot}`,
+                      }}
+                    />
+                    <span>{activeLabel}</span>
+                  </span>
+                </div>
+                <div
+                  className="mx-auto mt-3 inline-flex rounded-full px-5 py-1.5 text-[10.5px] font-bold text-black transition-all duration-300"
+                  style={{
+                    background: switchedTone
+                      ? '#2563EB'
+                      : 'linear-gradient(135deg, #C084FC 0%, #9333EA 55%, #7E22CE 100%)',
+                  }}
+                >
+                  Let&apos;s Connect ↓
+                </div>
+              </div>
+            </div>
+            <FloatingCursor
+              reducedMotion={reducedMotion}
+              clicking={statusCursorClicking}
+              style={statusCursorStyle}
+            />
+          </>
+        )
+      }
 
       case 'school':
         return renderTypedFieldPreview({

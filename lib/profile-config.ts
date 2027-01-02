@@ -38,8 +38,34 @@ export const DEFAULT_VISIBLE: Record<string, boolean> = {
   email_btn: true,
   save_contact: true,
   share_card: true,
+  my_qr: true,
   gcash_qr: true,
   maya_qr: true,
+}
+
+export type StatusTone = 'green' | 'gold' | 'blue' | 'amber'
+
+export const STATUS_PRESETS = [
+  'Available for projects',
+  'Open for bookings',
+  'At an event today',
+  'Replies within 1 hr',
+] as const
+
+export const STATUS_TONES: readonly {
+  id: StatusTone
+  label: string
+  dot: string
+}[] = [
+  { id: 'green', label: 'Green', dot: '#22C55E' },
+  { id: 'gold', label: 'Gold', dot: '#D4AF37' },
+  { id: 'blue', label: 'Blue', dot: '#3B82F6' },
+  { id: 'amber', label: 'Amber', dot: '#F59E0B' },
+]
+
+export function resolveStatusTone(value?: string | null) {
+  const clean = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return STATUS_TONES.find((t) => t.id === clean) || STATUS_TONES[0]
 }
 
 export const SOCIALS_CONFIG = [

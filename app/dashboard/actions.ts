@@ -15,6 +15,48 @@ export type SupabaseErrorInfo = {
   hint?: string | null
 }
 
+const VALID_STATUS_TONES = new Set(['green', 'gold', 'blue', 'amber'])
+
+function sanitizeStatusFields(payload: Record<string, any>) {
+  if ('status_text' in payload) {
+    const clean = typeof payload.status_text === 'string' ? payload.status_text.trim().slice(0, 48) : ''
+    payload.status_text = clean || null
+  }
+  if ('status_tone' in payload) {
+    const tone = typeof payload.status_tone === 'string' ? payload.status_tone.trim().toLowerCase() : ''
+    payload.status_tone = VALID_STATUS_TONES.has(tone) ? tone : 'green'
+  }
+  if ('show_status' in payload) {
+    payload.show_status = payload.show_status !== false
+  }
+}
+
+function stripMissingOptionalColumns(
+  payload: Record<string, any>,
+  errorMessage: string
+): Record<string, any> | null {
+  const withoutCols = { ...payload }
+  let removed = false
+
+  if (/status_text|status_tone|show_status/i.test(errorMessage)) {
+    delete withoutCols.status_text
+    delete withoutCols.status_tone
+    delete withoutCols.show_status
+    removed = true
+  }
+  if (
+    /show_verified_badge|youtube_url|show_youtube/i.test(errorMessage) &&
+    !String(payload.youtube_url || '').trim()
+  ) {
+    delete withoutCols.show_verified_badge
+    delete withoutCols.youtube_url
+    delete withoutCols.show_youtube
+    removed = true
+  }
+
+  return removed ? withoutCols : null
+}
+
 const PROTECTED_KEYS = [
   'id',
   'created_at',
@@ -225,6 +267,7 @@ export async function saveDashboardProfileAction(input: {
         owner_id: existingRow?.owner_id || user.id,
         username: fixedUsername,
       }
+      sanitizeStatusFields(updatePayload)
       if ('gallery' in rest) {
         updatePayload.gallery = mergeGalleryWithExistingViews(rest.gallery, existingRow?.gallery)
       }
@@ -254,23 +297,18 @@ export async function saveDashboardProfileAction(input: {
         error = retry.error
       }
 
-      if (error && /show_verified_badge|youtube_url|show_youtube/i.test(error.message || '')) {
-        if (!String(updatePayload.youtube_url || '').trim()) {
-          const {
-            show_verified_badge: _omitBadge,
-            youtube_url: _omitYt,
-            show_youtube: _omitShowYt,
-            ...withoutNewCols
-          } = updatePayload
+      if (error) {
+        const fallbackUpdate = stripMissingOptionalColumns(updatePayload, error.message || '')
+        if (fallbackUpdate) {
           const retryCols = await supabase
             .from('profiles')
-            .update(withoutNewCols)
+            .update(fallbackUpdate)
             .eq('id', targetProfileId)
             .select('*')
             .single()
           data = retryCols.data
           error = retryCols.error
-        } else {
+        } else if (/show_verified_badge|youtube_url|show_youtube/i.test(error.message || '')) {
           return {
             ok: false,
             authMissing: false,
@@ -304,6 +342,7 @@ export async function saveDashboardProfileAction(input: {
         plan_tier: profileHasCard ? 'card' : input.initialPlanTier,
         fulfillment: profileHasCard ? 'completed' : 'pending',
       }
+      sanitizeStatusFields(insertPayload)
       if ('gallery' in rest) {
         insertPayload.gallery = normalizeGalleryItems(rest.gallery)
       }
@@ -317,22 +356,17 @@ export async function saveDashboardProfileAction(input: {
         .select('*')
         .single()
 
-      if (error && /show_verified_badge|youtube_url|show_youtube/i.test(error.message || '')) {
-        if (!String(insertPayload.youtube_url || '').trim()) {
-          const {
-            show_verified_badge: _omitBadge,
-            youtube_url: _omitYt,
-            show_youtube: _omitShowYt,
-            ...withoutNewCols
-          } = insertPayload
+      if (error) {
+        const fallbackInsert = stripMissingOptionalColumns(insertPayload, error.message || '')
+        if (fallbackInsert) {
           const retryCols = await supabase
             .from('profiles')
-            .insert(withoutNewCols)
+            .insert(fallbackInsert)
             .select('*')
             .single()
           data = retryCols.data
           error = retryCols.error
-        } else {
+        } else if (/show_verified_badge|youtube_url|show_youtube/i.test(error.message || '')) {
           return {
             ok: false,
             authMissing: false,
@@ -703,6 +737,7 @@ export async function submitCompleteProfileOrderAction(input: {
     is_demo: false,
     fulfillment: profileHasCard ? 'completed' : 'pending',
   }
+  sanitizeStatusFields(combinedPayload)
   if (profileHasCard) {
     combinedPayload.paid_at = existingRow?.paid_at || nowIso
   }
@@ -746,20 +781,13 @@ export async function submitCompleteProfileOrderAction(input: {
     saved = retry.data
     dbError = retry.error
   }
-  if (
-    dbError &&
-    /show_verified_badge|youtube_url|show_youtube/i.test(dbError.message || '') &&
-    !String(combinedPayload.youtube_url || '').trim()
-  ) {
-    const {
-      show_verified_badge: _omitBadge,
-      youtube_url: _omitYt,
-      show_youtube: _omitShowYt,
-      ...withoutNewCols
-    } = combinedPayload
-    const retryCols = await runWrite(withoutNewCols)
-    saved = retryCols.data
-    dbError = retryCols.error
+  if (dbError) {
+    const fallbackOrderPayload = stripMissingOptionalColumns(combinedPayload, dbError.message || '')
+    if (fallbackOrderPayload) {
+      const retryCols = await runWrite(fallbackOrderPayload)
+      saved = retryCols.data
+      dbError = retryCols.error
+    }
   }
 
   if (dbError || !saved) {

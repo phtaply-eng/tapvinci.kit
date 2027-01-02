@@ -15,6 +15,7 @@ import {
   resolveProfileTheme,
 } from '../../lib/profile-config'
 import { Field, InfoIconButton, VisibilityToggle, inputCls, labelCls } from './FormControls'
+import { StatusPillEditor } from './StatusPillEditor'
 
 const BUCKET = 'profile-images'
 const MAX_INPUT_BYTES = 20 * 1024 * 1024
@@ -561,6 +562,16 @@ export default function UnifiedEditForm({
           </div>
         </div>
 
+        <StatusPillEditor
+          statusText={String(profile.status_text || '')}
+          statusTone={profile.status_tone}
+          showStatus={profile.show_status !== false}
+          onChangeText={(nextText) => patch({ status_text: nextText })}
+          onChangeTone={(nextTone) => patch({ status_tone: nextTone })}
+          onToggleShow={() => toggleProfileFlag('show_status')}
+          onInfo={() => setActiveTutorial('live_status')}
+        />
+
       </div>
 
       {/* EDUCATION */}
@@ -905,6 +916,23 @@ export default function UnifiedEditForm({
               inputMode="url"
             />
           </Field>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-zinc-300">
+                <i className="fa-solid fa-qrcode text-[#D4AF37]" aria-hidden="true" />
+                My QR Pass
+              </p>
+              <p className="mt-0.5 text-[10px] text-zinc-500">
+                Show the frosted My QR button in Quick Actions to pop open your scan card.
+              </p>
+            </div>
+            <VisibilityToggle
+              visible={socialsVisible.my_qr !== false}
+              onToggle={() => toggleVisibility('my_qr')}
+              label="My QR Pass"
+            />
+          </div>
         </div>
       </div>
 

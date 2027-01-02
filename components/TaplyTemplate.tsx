@@ -9,9 +9,10 @@ import { SingleStarSVG, StarRatingSVG } from '@/components/StarRating'
 import SpotifyPlayer from '@/components/SpotifyPlayer'
 import YouTubePlayer from '@/components/YouTubePlayer'
 import { EWalletLogo } from '@/components/EWalletLogo'
+import { TapVinciQR, downloadTapVinciQrPng } from '@/components/admin/TapVinciQR'
 import type { ProfileReview } from '../lib/types'
 import { getStreakCount, getTapCount, getVisibleEducation } from '../lib/profile-display'
-import { resolveProfileTheme } from '../lib/profile-config'
+import { resolveProfileTheme, resolveStatusTone } from '../lib/profile-config'
 import { isProfileOwner } from '../lib/profile-ownership'
 import { isOptimizableImageSrc } from '../lib/image-utils'
 import { formatCompactCount, sanitizeGalleryViews } from '../lib/gallery-utils'
@@ -136,20 +137,26 @@ export default function TaplyTemplate({
   const [activeTab, setActiveTab] = useState<'gcash' | 'maya'>('gcash')
   const [showReviewModal, setShowReviewModal] = useState(false)
   const [showAllReviewsModal, setShowAllReviewsModal] = useState(false)
+  const [showQrPassModal, setShowQrPassModal] = useState(false)
+  const [qrCopied, setQrCopied] = useState(false)
+  const myQrSvgRef = useRef<SVGSVGElement | null>(null)
 
   useEffect(() => {
-    if (!showAllReviewsModal) return
+    if (!showAllReviewsModal && !showQrPassModal) return
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowAllReviewsModal(false)
+      if (e.key === 'Escape') {
+        setShowAllReviewsModal(false)
+        setShowQrPassModal(false)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       document.body.style.overflow = prevOverflow
     }
-  }, [showAllReviewsModal])
+  }, [showAllReviewsModal, showQrPassModal])
 
   const router = useRouter()
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false)
@@ -348,7 +355,23 @@ export default function TaplyTemplate({
   const showYouTube = Boolean(localProfile.youtube_url) && localProfile.show_youtube !== false
   const showNowPlaying = showSpotify || showYouTube
   const showVerifiedBadge = localProfile.show_verified_badge !== false
-  
+  const rawStatusText =
+    typeof localProfile.status_text === 'string' ? localProfile.status_text.trim() : ''
+  const showStatusPill = localProfile.show_status !== false && rawStatusText.length > 0
+  const statusToneObj = resolveStatusTone(localProfile.status_tone)
+  const showMyQrBtn =
+    localProfile.socials_visible?.my_qr !== false &&
+    !isLivePreview &&
+    Boolean(String(localProfile.username || '').trim())
+  const publicProfileUrl = (() => {
+    const uname = String(localProfile.username || '').trim()
+    if (!uname) return ''
+    if (mounted && typeof window !== 'undefined') {
+      return `${window.location.origin}/${uname}`
+    }
+    return `https://tapvinci.vercel.app/${uname}`
+  })()
+
   const mapsVisible =
     localProfile.socials_visible?.google_maps !== false && localProfile.show_google_maps !== false
 
@@ -1133,6 +1156,22 @@ export default function TaplyTemplate({
           </button>
         )}
 
+        {showMyQrBtn && (
+          <button
+            type="button"
+            onClick={() => {
+              setQrCopied(false)
+              setShowQrPassModal(true)
+            }}
+            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-0 py-2.5 px-4 shadow-sm transition-transform duration-150 active:scale-95"
+            style={pillBtnStyle}
+            aria-label="Open My QR Pass"
+          >
+            <i className="fa-solid fa-qrcode text-sm shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap text-[11px] font-semibold leading-none">My QR</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={shareCard}
@@ -1498,13 +1537,34 @@ export default function TaplyTemplate({
                   </div>
                 )}
 
+                {showStatusPill && (
+                  <div className="mt-3.5 flex justify-center">
+                    <span
+                      className={`taply-status-pill is-${statusToneObj.id}`}
+                      aria-label={`Availability status: ${rawStatusText}`}
+                    >
+                      <span className="taply-status-dot-wrap" aria-hidden="true">
+                        <span
+                          className="taply-status-dot-halo"
+                          style={{ backgroundColor: statusToneObj.dot }}
+                        />
+                        <span
+                          className="taply-status-dot"
+                          style={{ backgroundColor: statusToneObj.dot }}
+                        />
+                      </span>
+                      <span className="max-w-[250px] truncate">{rawStatusText}</span>
+                    </span>
+                  </div>
+                )}
+
                 {socialButtons.length > 0 && (
                   <a
                     href="#socials"
                     className="taply-primary-btn"
                     style={{
                       ...primaryBtnStyle,
-                      marginTop: showBio ? '14px' : '16px',
+                      marginTop: showStatusPill || showBio ? '14px' : '16px',
                       display: 'inline-flex',
                     }}
                   >
@@ -1601,6 +1661,113 @@ export default function TaplyTemplate({
           </main>
         </div>
       </div>
+
+      {showQrPassModal &&
+        publicProfileUrl &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="my-qr-pass-modal-title"
+            onClick={() => setShowQrPassModal(false)}
+            className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`relative w-full max-w-[360px] rounded-3xl border p-6 backdrop-blur-xl transition-colors ${
+                isDark
+                  ? 'border-white/[0.09] bg-[#121214]/92 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_28px_80px_rgba(0,0,0,0.78)]'
+                  : 'border-gray-900/[0.08] bg-white/95 text-gray-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_24px_70px_rgba(0,0,0,0.14)]'
+              }`}
+            >
+              <div className="mb-5 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#D4AF37]">
+                    My QR Pass
+                  </p>
+                  <h3
+                    id="my-qr-pass-modal-title"
+                    className="mt-0.5 truncate text-lg font-bold tracking-tight"
+                  >
+                    {localProfile.name || 'TapVinci Profile'}
+                  </h3>
+                  <p className={`truncate text-xs ${isDark ? 'text-zinc-400' : 'text-gray-500'}`}>
+                    @{localProfile.username}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowQrPassModal(false)}
+                  aria-label="Close My QR Pass"
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs transition ${
+                    isDark
+                      ? 'border-white/10 bg-white/[0.05] text-zinc-400 hover:bg-white/[0.1] hover:text-white'
+                      : 'border-gray-200 bg-gray-100/80 text-gray-500 hover:bg-gray-200/80 hover:text-gray-900'
+                  }`}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex flex-col items-center">
+                <div className="rounded-2xl bg-white p-4 shadow-[0_12px_32px_rgba(0,0,0,0.22)] ring-1 ring-black/5">
+                  <TapVinciQR ref={myQrSvgRef} value={publicProfileUrl} size={208} />
+                </div>
+                <p
+                  className={`mt-3 max-w-full truncate text-[11px] font-medium ${
+                    isDark ? 'text-zinc-400' : 'text-gray-500'
+                  }`}
+                >
+                  {publicProfileUrl.replace(/^https?:\/\//, '')}
+                </p>
+              </div>
+
+              <div className="mt-5 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      void navigator.clipboard?.writeText(publicProfileUrl)
+                      setQrCopied(true)
+                      setTimeout(() => setQrCopied(false), 2000)
+                    } catch {
+                      showNotice('Copy failed — please copy from address bar.')
+                    }
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-full border py-2.5 px-3 text-xs font-semibold transition active:scale-95 ${
+                    isDark
+                      ? 'border-white/15 bg-white/[0.06] text-white hover:bg-white/[0.12]'
+                      : 'border-gray-200 bg-gray-100 text-gray-900 hover:bg-gray-200'
+                  }`}
+                >
+                  <i
+                    className={`fa-solid ${qrCopied ? 'fa-check text-emerald-400' : 'fa-link'} text-[11px]`}
+                    aria-hidden="true"
+                  />
+                  {qrCopied ? 'Copied!' : 'Copy Link'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void downloadTapVinciQrPng(
+                      myQrSvgRef.current,
+                      `${String(localProfile.username || 'tapvinci')}-qr-pass.png`,
+                      showNotice
+                    )
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-full py-2.5 px-3 text-xs font-bold shadow-sm transition hover:brightness-105 active:scale-95"
+                  style={pillBtnStyle}
+                >
+                  <i className="fa-solid fa-download text-[11px]" aria-hidden="true" />
+                  Save PNG
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       <ProfileReviewModal
         isOpen={showReviewModal}

@@ -63,6 +63,9 @@ export type Profile = {
   show_youtube?: boolean
   show_verified_badge?: boolean
   show_stats?: boolean
+  status_text?: string | null
+  status_tone?: string | null
+  show_status?: boolean
   taps?: number | null
   streak?: number | null
   tap_count?: number | null

@@ -13,6 +13,7 @@ import {
 import { getDisplayName, type AdminProfileRow } from '@/lib/admin-helpers'
 import { getStreakCount, getTapCount } from '@/lib/profile-display'
 import { Field, VisibilityToggle, inputCls } from '@/components/dashboard/FormControls'
+import { StatusPillEditor } from '@/components/dashboard/StatusPillEditor'
 import { EWalletLogo } from '@/components/EWalletLogo'
 import {
   resetViewsAsAdmin,
@@ -34,6 +35,7 @@ const MAX_INPUT_BYTES = 20 * 1024 * 1024
 const SOCIAL_VISIBILITY_KEYS = [
   ...SOCIALS_CONFIG.map((social) => social.key),
   'google_maps',
+  'my_qr',
   'gallery_views',
   'floating_music',
 ]
@@ -64,6 +66,9 @@ type EditFormState = {
   taps: string
   streak: string
   show_stats: boolean
+  status_text: string
+  status_tone: string
+  show_status: boolean
   show_verified_badge: boolean
   show_reviews: boolean
   show_review_comments: boolean
@@ -106,6 +111,9 @@ const EMPTY_FORM: EditFormState = {
   taps: '0',
   streak: '1',
   show_stats: true,
+  status_text: '',
+  status_tone: 'green',
+  show_status: true,
   show_verified_badge: true,
   show_reviews: true,
   show_review_comments: true,
@@ -261,6 +269,9 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       taps: String(getTapCount(profile)),
       streak: String(getStreakCount(profile)),
       show_stats: profile.show_stats !== false,
+      status_text: typeof profile.status_text === 'string' ? profile.status_text : '',
+      status_tone: typeof profile.status_tone === 'string' ? profile.status_tone : 'green',
+      show_status: profile.show_status !== false,
       show_verified_badge: profile.show_verified_badge !== false,
       show_reviews: profile.show_reviews !== false,
       show_review_comments: profile.show_review_comments !== false,
@@ -428,6 +439,9 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       taps: safeTaps,
       streak: safeStreak,
       show_stats: form.show_stats,
+      status_text: form.status_text.trim() || null,
+      status_tone: form.status_tone || 'green',
+      show_status: form.show_status,
       show_verified_badge: form.show_verified_badge,
       show_reviews: form.show_reviews,
       show_review_comments: form.show_review_comments,
@@ -615,6 +629,16 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
                 label="Verified Blue Check"
               />
             </div>
+
+            <StatusPillEditor
+              accentBorder
+              statusText={form.status_text}
+              statusTone={form.status_tone}
+              showStatus={form.show_status}
+              onChangeText={(nextText) => setForm((p) => ({ ...p, status_text: nextText }))}
+              onChangeTone={(nextTone) => setForm((p) => ({ ...p, status_tone: nextTone }))}
+              onToggleShow={() => setForm((p) => ({ ...p, show_status: !p.show_status }))}
+            />
           </div>
 
           {/* EDUCATION */}
@@ -1105,6 +1129,30 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
                 inputMode="url"
               />
             </Field>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-zinc-300">
+                  <i className="fa-solid fa-qrcode text-[#D4AF37]" aria-hidden="true" />
+                  My QR Pass
+                </p>
+                <p className="mt-0.5 text-[10px] text-zinc-500">
+                  Show the frosted My QR button in Quick Actions to open the scan modal.
+                </p>
+              </div>
+              <VisibilityToggle
+                visible={form.socials_visible.my_qr !== false}
+                onToggle={() =>
+                  setForm((p) => ({
+                    ...p,
+                    socials_visible: {
+                      ...p.socials_visible,
+                      my_qr: !(p.socials_visible.my_qr !== false),
+                    },
+                  }))
+                }
+                label="My QR Pass"
+              />
+            </div>
           </div>
 
           {/* PAYMENT QR CODES */}

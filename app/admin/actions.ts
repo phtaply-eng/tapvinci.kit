@@ -85,6 +85,9 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'course',
   'socials_visible',
   'show_stats',
+  'status_text',
+  'status_tone',
+  'show_status',
   'show_bio',
   'show_about',
   'show_phone',
@@ -851,6 +854,12 @@ export async function updateOrderAction(
     } else if (key === 'streak' || key === 'streak_count') {
       const n = Math.floor(Number(value))
       patch[key] = Number.isFinite(n) && n >= 1 ? Math.min(n, 9999) : 1
+    } else if (key === 'status_text') {
+      const clean = typeof value === 'string' ? value.trim().slice(0, 48) : ''
+      patch[key] = clean || null
+    } else if (key === 'status_tone') {
+      const clean = typeof value === 'string' ? value.trim().toLowerCase() : ''
+      patch[key] = ['green', 'gold', 'blue', 'amber'].includes(clean) ? clean : 'green'
     } else {
       patch[key] = value
     }
@@ -886,7 +895,7 @@ export async function updateOrderAction(
     // Retry cleanly if an optional newer column is missing in live Supabase
     if (
       error &&
-      /show_verified_badge|show_reviews|show_review_comments|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(
+      /show_verified_badge|show_reviews|show_review_comments|status_text|status_tone|show_status|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(
         error.message
       )
     ) {
@@ -894,6 +903,9 @@ export async function updateOrderAction(
       if (/show_verified_badge/i.test(error.message)) delete retryPatch.show_verified_badge
       if (/show_reviews/i.test(error.message)) delete retryPatch.show_reviews
       if (/show_review_comments/i.test(error.message)) delete retryPatch.show_review_comments
+      if (/status_text/i.test(error.message)) delete retryPatch.status_text
+      if (/status_tone/i.test(error.message)) delete retryPatch.status_tone
+      if (/show_status/i.test(error.message)) delete retryPatch.show_status
       if (/youtube_url/i.test(error.message)) delete retryPatch.youtube_url
       if (/show_youtube/i.test(error.message)) delete retryPatch.show_youtube
       if (/tap_count/i.test(error.message)) delete retryPatch.tap_count
