@@ -6,6 +6,8 @@ import FaqAccordion from '../components/home/FaqAccordion'
 import ShareCard from '../components/home/ShareCard'
 import FlowSections from '../components/home/FlowSections'
 import TapSandbox from '../components/home/TapSandbox'
+import WhyTapVinci from '../components/home/WhyTapVinci'
+import { SectionHead } from '../components/home/SectionHead'
 import FlipCard from '../components/home/FlipCard'
 import { ICONS } from '../components/home/icons'
 import SiteFooter from '../components/SiteFooter'
@@ -62,15 +64,6 @@ const SOCIALS = [
   { key: 'tiktok', label: 'TikTok', href: 'https://www.tiktok.com/@tapvinci0', icon: 'fa-brands fa-tiktok' },
   { key: 'messenger', label: 'Messenger', href: 'https://m.me/tapvinci', icon: 'fa-brands fa-facebook-messenger' },
 ]
-
-function SectionHead({ label, title, id }: { label: string; title: string; id?: string }) {
-  return (
-    <div className="tv-head tv-rise">
-      <p className="tv-label"><span className="tv-label-line" aria-hidden="true" />{label}</p>
-      <h2 id={id} className="tv-h2">{title}</h2>
-    </div>
-  )
-}
 
 async function getRealPaidCount(): Promise<number> {
   try {
@@ -197,6 +190,11 @@ export default async function Home() {
             <FaqAccordion />
           </div>
         </section>
+
+        <div className="tv-divider" aria-hidden="true"><i /></div>
+
+        {/* 7b. PAPER VS TAPVINCI */}
+        <WhyTapVinci />
 
         <div className="tv-divider" aria-hidden="true"><i /></div>
 
