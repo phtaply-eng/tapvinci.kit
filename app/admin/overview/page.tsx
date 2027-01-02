@@ -7,6 +7,7 @@ import AdminSearchFilterBar, {
   AdminEmptyFilterState,
   FoundersBadge,
 } from '@/components/admin/AdminSearchFilterBar'
+import { AdminSingleOrderModal, AdminBulkTeamModal } from '@/components/admin/AdminOrderModals'
 import {
   approveOrderAction,
   getSignedReceiptUrlAction,
@@ -59,6 +60,18 @@ export default function AdminOverview() {
   const [filters, setFilters] = useState<AdminFilterState>(DEFAULT_ADMIN_FILTERS)
   const [payActionBusy, setPayActionBusy] = useState<string | null>(null)
   const [toast, setToast] = useState('')
+  const [singleOrderOpen, setSingleOrderOpen] = useState(false)
+  const [bulkOrderOpen, setBulkOrderOpen] = useState(false)
+
+  const existingUsernamesSet = useMemo(
+    () =>
+      new Set(
+        profiles
+          .map((p) => String(p.username || '').trim().toLowerCase())
+          .filter(Boolean)
+      ),
+    [profiles]
+  )
 
   const showToast = (msg: string) => {
     setToast(msg)
@@ -836,18 +849,61 @@ export default function AdminOverview() {
         </div>
 
         <div className="flex flex-wrap gap-2 mt-6">
-          <Link
-            href="/dashboard"
+          <button
+            type="button"
+            onClick={() => setSingleOrderOpen(true)}
             className="h-11 px-5 inline-flex items-center rounded-xl bg-[#FFC21C] text-black font-bold text-sm shadow-[0_8px_28px_rgba(255,194,28,0.35)] hover:brightness-105"
           >
             <i className="fa-solid fa-plus mr-2" aria-hidden="true" />
             New client profile
-          </Link>
+          </button>
+          <button
+            type="button"
+            onClick={() => setBulkOrderOpen(true)}
+            className="ac-pill !h-11 !px-5 !rounded-xl"
+          >
+            <i className="fa-solid fa-users mr-2 text-[#D4AF37]" aria-hidden="true" />
+            Bulk Team Orders
+          </button>
           <Link href="/admin/profiles" className="ac-pill !h-11 !px-5 !rounded-xl">
             Business Profiles
           </Link>
         </div>
       </div>
+
+      <AdminSingleOrderModal
+        open={singleOrderOpen}
+        onClose={() => setSingleOrderOpen(false)}
+        cards={cards}
+        existingUsernames={existingUsernamesSet}
+        onCreated={({ profile, assignedCard, created }) => {
+          setProfiles((list) => [profile as AdminProfileRow, ...list])
+          if (assignedCard) {
+            setCards((list) => list.map((c) => (c.id === assignedCard.id ? assignedCard : c)))
+          }
+          showToast(`Created /${created.username}!`)
+        }}
+      />
+
+      <AdminBulkTeamModal
+        open={bulkOrderOpen}
+        onClose={() => setBulkOrderOpen(false)}
+        cards={cards}
+        existingUsernames={existingUsernamesSet}
+        onCreated={({ profiles: newProfiles, assignedCards, created }) => {
+          if (newProfiles.length > 0) {
+            setProfiles((list) => [...(newProfiles as AdminProfileRow[]), ...list])
+          }
+          if (assignedCards.length > 0) {
+            const assignedMap = new Map(assignedCards.map((c) => [c.id, c]))
+            setCards((list) => list.map((c) => assignedMap.get(c.id) || c))
+          }
+          showToast(
+            `Created ${created.length} team profile${created.length === 1 ? '' : 's'}!`
+          )
+        }}
+      />
+
       {toast && (
         <div className="success-toast" role="status">
           {toast}

@@ -1,10 +1,12 @@
 'use server'
 
-import { randomBytes, randomInt } from 'crypto'
+import { randomBytes, randomInt, randomUUID } from 'crypto'
 import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { ADMIN_COOKIE_NAME, verifyAdminSessionToken } from '@/lib/admin-session'
 import { DEMO_USERNAMES } from '@/lib/admin-helpers'
+import { THEMES } from '@/lib/profile-config'
+import { RESERVED_USERNAMES } from '@/lib/reserved-usernames'
 import {
   PAYMENT_QR_CONFIG,
   type PaymentQrEntry,
@@ -663,6 +665,7 @@ export async function listUnclaimedCardsAction(): Promise<UnclaimedCardsResult> 
       .from('cards')
       .select('id, card_code, created_at, is_nfc_programmed')
       .in('status', ['shipped', 'unclaimed'])
+      .is('profile_id', null)
       .is('claimed_by', null)
       .order('created_at', { ascending: false })
 
@@ -1704,6 +1707,554 @@ export async function linkInboxUsernameAction(
 
     if (updErr) return { ok: false, error: updErr.message }
     return { ok: true, username: resolvedUsername }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export type AdminCreateClientProfileInput = {
+  name: string
+  username: string
+  email: string
+  title?: string | null
+  phone?: string | null
+  bio?: string | null
+  about?: string | null
+  address?: string | null
+  mapsLink?: string | null
+  website?: string | null
+  theme?: string | null
+  planTier?: 'digital' | 'card'
+  planAmount?: number | null
+  paymentStatus?: 'paid' | 'pending' | 'failed'
+  cardCode?: string | null
+}
+
+export type AdminCreatedProfileSummary = {
+  id: string
+  username: string
+  name: string
+  email: string
+  cardCode: string | null
+}
+
+export type AdminCreateClientProfileResult =
+  | {
+      ok: true
+      created: AdminCreatedProfileSummary
+      profile: Record<string, unknown>
+      assignedCard: AdminCardRecord | null
+      warning?: string
+    }
+  | { ok: false; error: string }
+
+export type AdminBulkTeamMemberInput = {
+  name: string
+  username: string
+  email: string
+  title?: string | null
+  phone?: string | null
+}
+
+export type AdminBulkCreateTeamInput = {
+  members: AdminBulkTeamMemberInput[]
+  shared?: {
+    bio?: string | null
+    about?: string | null
+    address?: string | null
+    mapsLink?: string | null
+    website?: string | null
+    theme?: string | null
+    planTier?: 'digital' | 'card'
+    planAmount?: number | null
+    paymentStatus?: 'paid' | 'pending' | 'failed'
+    autoAssignCards?: boolean
+  }
+}
+
+export type AdminBulkSkippedRow = {
+  rowNumber: number
+  name: string
+  username: string
+  email: string
+  reason: string
+}
+
+export type AdminBulkCreateTeamResult =
+  | {
+      ok: true
+      created: AdminCreatedProfileSummary[]
+      skipped: AdminBulkSkippedRow[]
+      profiles: Record<string, unknown>[]
+      assignedCards: AdminCardRecord[]
+    }
+  | { ok: false; error: string }
+
+const ADMIN_USERNAME_REGEX = /^[a-z0-9_-]{2,40}$/
+const ADMIN_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const OPTIONAL_PROFILE_INSERT_COLUMNS = new Set([
+  'bio',
+  'about',
+  'title',
+  'phone',
+  'address',
+  'mapsLink',
+  'socials',
+  'theme',
+  'accent_color',
+  'package',
+  'plan_tier',
+  'plan_amount',
+  'payment_method',
+  'paid_at',
+  'fulfillment',
+  'deactivated_at',
+  'taps',
+  'streak',
+  'tap_count',
+  'streak_count',
+  'views',
+  'role',
+  'is_admin',
+  'is_demo',
+])
+
+function extractMissingProfileColumn(message: string): string | null {
+  const m1 = /column\s+(?:profiles\.)?["']?([a-zA-Z0-9_]+)["']?\s+does not exist/i.exec(message)
+  if (m1?.[1]) return m1[1]
+  const m2 = /Could not find the ['"]([a-zA-Z0-9_]+)['"] column/i.exec(message)
+  if (m2?.[1]) return m2[1]
+  return null
+}
+
+function normalizeOptionalHttpUrl(raw: unknown): string | null {
+  const trimmed = typeof raw === 'string' ? raw.trim() : ''
+  if (!trimmed) return null
+  const candidate =
+    /^https?:\/\//i.test(trimmed) || !trimmed.includes('.') ? trimmed : `https://${trimmed}`
+  try {
+    const parsed = new URL(candidate)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString()
+    }
+  } catch {}
+  return null
+}
+
+function sanitizeSharedOrderOptions(
+  raw?: {
+    bio?: string | null
+    about?: string | null
+    address?: string | null
+    mapsLink?: string | null
+    website?: string | null
+    theme?: string | null
+    planTier?: 'digital' | 'card'
+    planAmount?: number | null
+    paymentStatus?: 'paid' | 'pending' | 'failed'
+  }
+) {
+  const themeIdRaw = String(raw?.theme || 'gold').trim().toLowerCase()
+  const matchedTheme = THEMES.find((t) => t.id === themeIdRaw) || THEMES[0]
+
+  const planTier: 'digital' | 'card' = raw?.planTier === 'digital' ? 'digital' : 'card'
+  const defaultAmount = planTier === 'digital' ? 399 : 799
+  const parsedAmount =
+    raw?.planAmount !== null && raw?.planAmount !== undefined && String(raw.planAmount).trim() !== ''
+      ? Number(raw.planAmount)
+      : NaN
+  const planAmount =
+    Number.isFinite(parsedAmount) && parsedAmount >= 0 && parsedAmount <= 100000
+      ? Math.round(parsedAmount)
+      : defaultAmount
+
+  const rawPay = String(raw?.paymentStatus || 'paid').trim().toLowerCase()
+  const paymentStatus: 'paid' | 'pending' | 'failed' =
+    rawPay === 'pending' || rawPay === 'failed' ? rawPay : 'paid'
+
+  const cleanWebsite = normalizeOptionalHttpUrl(raw?.website)
+  const cleanMapsLink = normalizeOptionalHttpUrl(raw?.mapsLink)
+
+  return {
+    themeId: matchedTheme.id,
+    accentColor: matchedTheme.hex,
+    planTier,
+    planAmount,
+    paymentStatus,
+    bio: typeof raw?.bio === 'string' ? raw.bio.trim().slice(0, 300) || null : null,
+    about: typeof raw?.about === 'string' ? raw.about.trim().slice(0, 2000) || null : null,
+    address: typeof raw?.address === 'string' ? raw.address.trim().slice(0, 250) || null : null,
+    mapsLink: cleanMapsLink,
+    website: cleanWebsite,
+  }
+}
+
+async function isUsernameTakenOrReserved(
+  admin: AdminSupabase,
+  username: string
+): Promise<string | null> {
+  if (!ADMIN_USERNAME_REGEX.test(username)) {
+    return 'Username must be 2–40 chars (lowercase letters, numbers, hyphens, underscores).'
+  }
+  if (RESERVED_USERNAMES.has(username) || (DEMO_USERNAMES as readonly string[]).includes(username)) {
+    return `Username "@${username}" is reserved.`
+  }
+  const { data: existing, error } = await admin
+    .from('profiles')
+    .select('id')
+    .ilike('username', username.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_'))
+    .limit(1)
+    .maybeSingle()
+
+  if (error) return `Could not verify username: ${error.message}`
+  if (existing) return `Username "@${username}" already exists.`
+  return null
+}
+
+async function claimCardForPreCreatedProfile(
+  admin: AdminSupabase,
+  cardCode: string,
+  profileId: string,
+  nowIso: string
+): Promise<{ card: AdminCardRecord | null; error: string | null }> {
+  const cleanCode = cardCode.trim().toUpperCase()
+  if (!cleanCode) return { card: null, error: null }
+
+  const cardPatch: Record<string, unknown> = {
+    status: 'claimed',
+    profile_id: profileId,
+    claimed_at: nowIso,
+  }
+
+  let { data, error } = await admin
+    .from('cards')
+    .update(cardPatch)
+    .eq('card_code', cleanCode)
+    .in('status', ['shipped', 'unclaimed'])
+    .is('profile_id', null)
+    .is('claimed_by', null)
+    .select('id, card_code, status, claimed_by, profile_id, claimed_at, is_nfc_programmed, created_at')
+    .maybeSingle()
+
+  if (error && /claimed_at|column|schema cache/i.test(error.message || '')) {
+    const { claimed_at: _omitClaimedAt, ...withoutClaimedAt } = cardPatch
+    const retry = await admin
+      .from('cards')
+      .update(withoutClaimedAt)
+      .eq('card_code', cleanCode)
+      .in('status', ['shipped', 'unclaimed'])
+      .is('profile_id', null)
+      .is('claimed_by', null)
+      .select('id, card_code, status, claimed_by, profile_id, claimed_at, is_nfc_programmed, created_at')
+      .maybeSingle()
+    data = retry.data
+    error = retry.error
+  }
+
+  if (error) {
+    return { card: null, error: error.message }
+  }
+  if (!data) {
+    return { card: null, error: `Card "${cleanCode}" is no longer unclaimed.` }
+  }
+  return { card: data as AdminCardRecord, error: null }
+}
+
+async function insertAdminPreCreatedProfile(
+  admin: AdminSupabase,
+  params: {
+    name: string
+    username: string
+    email: string
+    title?: string | null
+    phone?: string | null
+    shared: ReturnType<typeof sanitizeSharedOrderOptions>
+  }
+): Promise<{ profile: Record<string, unknown> | null; error: string | null }> {
+  const nowIso = new Date().toISOString()
+  const isPaid = params.shared.paymentStatus === 'paid'
+
+  const payload: Record<string, unknown> = {
+    owner_id: null,
+    name: params.name,
+    username: params.username,
+    email: params.email,
+    title: params.title || null,
+    phone: params.phone || null,
+    bio: params.shared.bio,
+    about: params.shared.about,
+    address: params.shared.address,
+    mapsLink: params.shared.mapsLink,
+    socials: params.shared.website ? { website: params.shared.website } : {},
+    theme: params.shared.themeId,
+    accent_color: params.shared.accentColor,
+    package: params.shared.planTier,
+    plan_tier: params.shared.planTier,
+    plan_amount: params.shared.planAmount,
+    payment_status: params.shared.paymentStatus,
+    paid_at: isPaid ? nowIso : null,
+    is_active: isPaid,
+    deactivated_at: null,
+    fulfillment: isPaid ? (params.shared.planTier === 'card' ? 'pending' : 'completed') : 'pending',
+    role: 'professional',
+    is_admin: false,
+    is_demo: false,
+    taps: 0,
+    streak: 1,
+    tap_count: 0,
+    streak_count: 1,
+    views: 0,
+  }
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const { data, error } = await admin.from('profiles').insert(payload).select('*').maybeSingle()
+    if (!error && data) {
+      return { profile: data as Record<string, unknown>, error: null }
+    }
+    if (!error) {
+      return { profile: null, error: 'Profile insert returned empty result.' }
+    }
+
+    if (error.code === '23505') {
+      return { profile: null, error: `Username "@${params.username}" already exists.` }
+    }
+
+    // Handle schemas where profiles.id has no default gen_random_uuid().
+    if (error.code === '23502' && /\bid\b/i.test(error.message || '') && !('id' in payload)) {
+      payload.id = randomUUID()
+      continue
+    }
+
+    const missingCol = extractMissingProfileColumn(error.message || '')
+    if (missingCol && OPTIONAL_PROFILE_INSERT_COLUMNS.has(missingCol) && missingCol in payload) {
+      delete payload[missingCol]
+      continue
+    }
+
+    return { profile: null, error: error.message }
+  }
+
+  return { profile: null, error: 'Could not insert profile after schema retries.' }
+}
+
+export async function adminCreateClientProfileAction(
+  input: AdminCreateClientProfileInput
+): Promise<AdminCreateClientProfileResult> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  const name = String(input?.name || '').trim().slice(0, 80)
+  const username = String(input?.username || '').trim().toLowerCase().replace(/^@/, '')
+  const email = String(input?.email || '').trim().toLowerCase()
+  const title = typeof input?.title === 'string' ? input.title.trim().slice(0, 120) || null : null
+  const phone = typeof input?.phone === 'string' ? input.phone.trim().slice(0, 40) || null : null
+  const cardCode = typeof input?.cardCode === 'string' ? input.cardCode.trim().toUpperCase() : ''
+
+  if (!name) return { ok: false, error: 'Client name is required.' }
+  if (!ADMIN_EMAIL_REGEX.test(email)) {
+    return { ok: false, error: 'Enter a valid client email address (for auto-claim on Google Sign-In).' }
+  }
+
+  try {
+    const admin = auth.admin
+    const usernameError = await isUsernameTakenOrReserved(admin, username)
+    if (usernameError) return { ok: false, error: usernameError }
+
+    if (cardCode) {
+      const { data: cardRow, error: cardCheckErr } = await admin
+        .from('cards')
+        .select('id, card_code')
+        .eq('card_code', cardCode)
+        .in('status', ['shipped', 'unclaimed'])
+        .is('profile_id', null)
+        .is('claimed_by', null)
+        .maybeSingle()
+
+      if (cardCheckErr) {
+        return { ok: false, error: `Could not verify card "${cardCode}": ${cardCheckErr.message}` }
+      }
+      if (!cardRow) {
+        return { ok: false, error: `Card "${cardCode}" is not available or already assigned.` }
+      }
+    }
+
+    const shared = sanitizeSharedOrderOptions(input)
+    const inserted = await insertAdminPreCreatedProfile(admin, {
+      name,
+      username,
+      email,
+      title,
+      phone,
+      shared,
+    })
+
+    if (!inserted.profile) {
+      return { ok: false, error: inserted.error || 'Could not create profile.' }
+    }
+
+    const profileId = String(inserted.profile.id || '')
+    let assignedCard: AdminCardRecord | null = null
+    let warning: string | undefined
+
+    if (cardCode && profileId) {
+      const claimed = await claimCardForPreCreatedProfile(
+        admin,
+        cardCode,
+        profileId,
+        new Date().toISOString()
+      )
+      if (claimed.card) {
+        assignedCard = claimed.card
+      } else if (claimed.error) {
+        warning = `Profile created, but card assignment skipped: ${claimed.error}`
+      }
+    }
+
+    return {
+      ok: true,
+      created: {
+        id: profileId,
+        username,
+        name,
+        email,
+        cardCode: assignedCard?.card_code ?? null,
+      },
+      profile: inserted.profile,
+      assignedCard,
+      warning,
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return { ok: false, error: message }
+  }
+}
+
+export async function adminBulkCreateTeamProfilesAction(
+  input: AdminBulkCreateTeamInput
+): Promise<AdminBulkCreateTeamResult> {
+  const auth = await requireAdmin()
+  if ('error' in auth) return { ok: false, error: auth.error }
+
+  const rawMembers = Array.isArray(input?.members) ? input.members : []
+  if (rawMembers.length === 0) {
+    return { ok: false, error: 'Add at least one team member to create profiles.' }
+  }
+  if (rawMembers.length > 150) {
+    return { ok: false, error: 'Maximum 150 profiles per batch.' }
+  }
+
+  try {
+    const admin = auth.admin
+    const shared = sanitizeSharedOrderOptions(input?.shared)
+    const autoAssignCards = Boolean(input?.shared?.autoAssignCards)
+
+    const availableCardQueue: UnclaimedCard[] = []
+    if (autoAssignCards) {
+      const { data: unclaimedRows } = await admin
+        .from('cards')
+        .select('id, card_code, created_at, is_nfc_programmed')
+        .in('status', ['shipped', 'unclaimed'])
+        .is('profile_id', null)
+        .is('claimed_by', null)
+        .order('created_at', { ascending: true })
+        .limit(rawMembers.length)
+
+      if (unclaimedRows) {
+        availableCardQueue.push(...(unclaimedRows as UnclaimedCard[]))
+      }
+    }
+
+    const created: AdminCreatedProfileSummary[] = []
+    const skipped: AdminBulkSkippedRow[] = []
+    const profiles: Record<string, unknown>[] = []
+    const assignedCards: AdminCardRecord[] = []
+    const batchUsernames = new Set<string>()
+
+    for (let i = 0; i < rawMembers.length; i += 1) {
+      const row = rawMembers[i]
+      const rowNumber = i + 1
+      const name = String(row?.name || '').trim().slice(0, 80)
+      const username = String(row?.username || '').trim().toLowerCase().replace(/^@/, '')
+      const email = String(row?.email || '').trim().toLowerCase()
+      const title = typeof row?.title === 'string' ? row.title.trim().slice(0, 120) || null : null
+      const phone = typeof row?.phone === 'string' ? row.phone.trim().slice(0, 40) || null : null
+
+      if (!name) {
+        skipped.push({ rowNumber, name: '', username, email, reason: 'Missing name' })
+        continue
+      }
+      if (!ADMIN_EMAIL_REGEX.test(email)) {
+        skipped.push({ rowNumber, name, username, email, reason: 'Invalid email format' })
+        continue
+      }
+      if (batchUsernames.has(username)) {
+        skipped.push({
+          rowNumber,
+          name,
+          username,
+          email,
+          reason: `Duplicate username "@${username}" in batch`,
+        })
+        continue
+      }
+
+      const usernameError = await isUsernameTakenOrReserved(admin, username)
+      if (usernameError) {
+        skipped.push({ rowNumber, name, username, email, reason: usernameError })
+        continue
+      }
+
+      batchUsernames.add(username)
+      const inserted = await insertAdminPreCreatedProfile(admin, {
+        name,
+        username,
+        email,
+        title,
+        phone,
+        shared,
+      })
+
+      if (!inserted.profile) {
+        skipped.push({
+          rowNumber,
+          name,
+          username,
+          email,
+          reason: inserted.error || 'Insert failed',
+        })
+        continue
+      }
+
+      const profileId = String(inserted.profile.id || '')
+      profiles.push(inserted.profile)
+
+      let claimedCardCode: string | null = null
+      while (autoAssignCards && availableCardQueue.length > 0 && !claimedCardCode) {
+        const nextCard = availableCardQueue.shift()
+        if (!nextCard?.card_code) continue
+        const claimed = await claimCardForPreCreatedProfile(
+          admin,
+          nextCard.card_code,
+          profileId,
+          new Date().toISOString()
+        )
+        if (claimed.card) {
+          claimedCardCode = claimed.card.card_code
+          assignedCards.push(claimed.card)
+        }
+      }
+
+      created.push({
+        id: profileId,
+        username,
+        name,
+        email,
+        cardCode: claimedCardCode,
+      })
+    }
+
+    return { ok: true, created, skipped, profiles, assignedCards }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     return { ok: false, error: message }

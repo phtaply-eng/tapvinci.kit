@@ -8,6 +8,7 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import AdminProfileEditModal from '@/components/admin/AdminProfileEditModal'
 import AdminSearchFilterBar, { FoundersBadge } from '@/components/admin/AdminSearchFilterBar'
 import AdminAddReviewModal from '@/components/admin/AdminAddReviewModal'
+import { AdminSingleOrderModal, AdminBulkTeamModal } from '@/components/admin/AdminOrderModals'
 import { TapVinciQR, downloadTapVinciQrPng } from '@/components/admin/TapVinciQR'
 import {
   DEFAULT_ADMIN_FILTERS,
@@ -237,6 +238,18 @@ export default function AdminPage() {
   const [oAsc, setOAsc] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [genOpen, setGenOpen] = useState(false)
+  const [singleOrderOpen, setSingleOrderOpen] = useState(false)
+  const [bulkOrderOpen, setBulkOrderOpen] = useState(false)
+
+  const existingUsernamesSet = useMemo(
+    () =>
+      new Set(
+        profiles
+          .map((p) => String(p.username || '').trim().toLowerCase())
+          .filter(Boolean)
+      ),
+    [profiles]
+  )
 
   const [demoOpen, setDemoOpen] = useState(false)
   const [demoName, setDemoName] = useState('')
@@ -919,9 +932,33 @@ export default function AdminPage() {
                   <i className="fa-solid fa-plus mr-2" aria-hidden="true" />Generate Order <i className="fa-solid fa-chevron-down ml-2 text-[10px]" aria-hidden="true" />
                 </button>
                 {genOpen && (
-                  <div className="absolute right-0 top-11 z-20 w-60 rounded-xl border border-[#2A2A2A] bg-[#121214] p-1.5 shadow-2xl">
-                    <Link href="/dashboard" onClick={() => setGenOpen(false)} className="block rounded-lg px-3 py-2.5 text-sm hover:bg-[#1E1E20]">Single order<span className="block text-[10px] text-[#A1A1A1]">Create one client profile</span></Link>
-                    <div className="rounded-lg px-3 py-2.5 text-sm text-[#6B7280] cursor-not-allowed" aria-disabled="true">Bulk orders <em className="not-italic text-[9px] ml-1 text-[#D4AF37]">SOON</em></div>
+                  <div className="absolute right-0 top-11 z-20 w-64 rounded-xl border border-[#2A2A2A] bg-[#121214] p-1.5 shadow-2xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGenOpen(false)
+                        setSingleOrderOpen(true)
+                      }}
+                      className="w-full text-left rounded-lg px-3 py-2.5 text-sm hover:bg-[#1E1E20] transition"
+                    >
+                      Single order
+                      <span className="block text-[10px] text-[#A1A1A1]">
+                        Create one client profile
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGenOpen(false)
+                        setBulkOrderOpen(true)
+                      }}
+                      className="w-full text-left rounded-lg px-3 py-2.5 text-sm hover:bg-[#1E1E20] transition"
+                    >
+                      Bulk team orders
+                      <span className="block text-[10px] text-[#A1A1A1]">
+                        Provision 5–150 team profiles via CSV
+                      </span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -1729,6 +1766,45 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      <AdminSingleOrderModal
+        open={singleOrderOpen}
+        onClose={() => setSingleOrderOpen(false)}
+        cards={cards}
+        existingUsernames={existingUsernamesSet}
+        onCreated={({ profile, assignedCard, created }) => {
+          setProfiles((list) => [profile as Row, ...list])
+          if (assignedCard) {
+            setCards((list) => {
+              const idx = list.findIndex((c) => c.id === assignedCard.id)
+              if (idx >= 0) {
+                return list.map((c) => (c.id === assignedCard.id ? assignedCard : c))
+              }
+              return [assignedCard, ...list]
+            })
+          }
+          showToast(`Created /${created.username}!`)
+        }}
+      />
+
+      <AdminBulkTeamModal
+        open={bulkOrderOpen}
+        onClose={() => setBulkOrderOpen(false)}
+        cards={cards}
+        existingUsernames={existingUsernamesSet}
+        onCreated={({ profiles: newProfiles, assignedCards, created }) => {
+          if (newProfiles.length > 0) {
+            setProfiles((list) => [...(newProfiles as Row[]), ...list])
+          }
+          if (assignedCards.length > 0) {
+            const assignedMap = new Map(assignedCards.map((c) => [c.id, c]))
+            setCards((list) => list.map((c) => assignedMap.get(c.id) || c))
+          }
+          showToast(
+            `Created ${created.length} team profile${created.length === 1 ? '' : 's'}!`
+          )
+        }}
+      />
 
       {toast && <div className="success-toast" role="status">{toast}</div>}
     </div>
