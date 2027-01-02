@@ -66,6 +66,7 @@ type EditFormState = {
   taps: string
   streak: string
   show_stats: boolean
+  show_exchange_contact: boolean
   status_text: string
   status_tone: string
   show_status: boolean
@@ -111,6 +112,7 @@ const EMPTY_FORM: EditFormState = {
   taps: '0',
   streak: '1',
   show_stats: true,
+  show_exchange_contact: true,
   status_text: '',
   status_tone: 'green',
   show_status: true,
@@ -269,6 +271,7 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       taps: String(getTapCount(profile)),
       streak: String(getStreakCount(profile)),
       show_stats: profile.show_stats !== false,
+      show_exchange_contact: profile.show_exchange_contact !== false,
       status_text: typeof profile.status_text === 'string' ? profile.status_text : '',
       status_tone: typeof profile.status_tone === 'string' ? profile.status_tone : 'green',
       show_status: profile.show_status !== false,
@@ -439,6 +442,7 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       taps: safeTaps,
       streak: safeStreak,
       show_stats: form.show_stats,
+      show_exchange_contact: form.show_exchange_contact,
       status_text: form.status_text.trim() || null,
       status_tone: form.status_tone || 'green',
       show_status: form.show_status,
@@ -1151,6 +1155,24 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
                   }))
                 }
                 label="My QR Pass"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-zinc-300">
+                  <i className="fa-solid fa-handshake text-[#D4AF37]" aria-hidden="true" />
+                  Exchange Contact
+                </p>
+                <p className="mt-0.5 text-[10px] text-zinc-500">
+                  Show the two-way Exchange Contact lead capture button in Quick Actions.
+                </p>
+              </div>
+              <VisibilityToggle
+                visible={form.show_exchange_contact}
+                onToggle={() =>
+                  setForm((p) => ({ ...p, show_exchange_contact: !p.show_exchange_contact }))
+                }
+                label="Exchange Contact"
               />
             </div>
           </div>

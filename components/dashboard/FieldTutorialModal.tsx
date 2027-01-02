@@ -17,6 +17,7 @@ export type TutorialTopic =
   | 'stats'
   | 'verified'
   | 'live_status'
+  | 'exchange_contact'
   | 'school'
   | 'year_level'
   | 'course'
@@ -81,6 +82,10 @@ const TOPIC_META: Record<TutorialTopic, { heading: string; subtitle: string }> =
   live_status: {
     heading: 'How Live Status Pill Works',
     subtitle: "Shows a live availability badge above Let's Connect",
+  },
+  exchange_contact: {
+    heading: 'How Exchange Contact Works',
+    subtitle: 'Visitors send their Name, Phone, Email or IG straight to your Dashboard',
   },
   school: {
     heading: 'How School Works',
@@ -943,6 +948,79 @@ export function FieldTutorialModal({ topic, onClose }: Props) {
               reducedMotion={reducedMotion}
               clicking={statusCursorClicking}
               style={statusCursorStyle}
+            />
+          </>
+        )
+      }
+
+      case 'exchange_contact': {
+        const openedSheet = reducedMotion || (elapsed >= 2300 && elapsed < 8250)
+        const sentLead = reducedMotion || (elapsed >= 5200 && elapsed < 8250)
+        const exCursorClicking =
+          !reducedMotion &&
+          ((elapsed >= 1950 && elapsed < 2350) || (elapsed >= 4850 && elapsed < 5250))
+        const exCursorStyle = reducedMotion
+          ? { left: '54%', top: '72%', opacity: 0 }
+          : elapsed >= 5600
+            ? { left: '52%', top: '74%', opacity: fadeOut ? 0 : 1 }
+            : elapsed >= 3400
+              ? { left: '50%', top: '72%', opacity: fadeOut ? 0 : 1 }
+              : { left: '56%', top: '26%', opacity: fadeOut ? 0 : 1 }
+
+        return (
+          <>
+            <div className={wrapCls}>
+              <div className="rounded-xl border border-zinc-800 bg-[#0d0d10] p-2.5 flex items-center justify-between gap-2">
+                <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+                  Quick Actions
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-bold transition ${
+                    openedSheet
+                      ? 'bg-[#D4AF37] text-black shadow-[0_0_16px_rgba(212,175,55,0.45)]'
+                      : 'border border-[#D4AF37]/40 bg-[#D4AF37]/15 text-[#E8C766]'
+                  }`}
+                >
+                  <i className="fa-solid fa-handshake text-[10px]" aria-hidden="true" />
+                  Exchange Contact
+                </span>
+              </div>
+
+              <div className="rounded-2xl border border-zinc-800/90 bg-[#121214] p-4 space-y-2.5">
+                {sentLead ? (
+                  <div className="space-y-1.5 py-2 text-center">
+                    <span className="mx-auto inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500/20 text-xs text-emerald-400">
+                      ✓
+                    </span>
+                    <p className="text-xs font-bold text-white">Lead saved to Dashboard</p>
+                    <p className="text-[10px] text-zinc-400">
+                      Alex Santos • +63 917 555 0192
+                    </p>
+                  </div>
+                ) : (
+                  <div className={`space-y-2 transition-opacity duration-300 ${openedSheet ? 'opacity-100' : 'opacity-45'}`}>
+                    <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-2.5 py-1.5 text-[10.5px] text-zinc-200">
+                      Alex Santos
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-2 py-1.5 text-[10px] text-zinc-400">
+                        +63 917 555 0192
+                      </div>
+                      <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-2 py-1.5 text-[10px] text-zinc-400">
+                        @alexsantos
+                      </div>
+                    </div>
+                    <div className="rounded-full bg-gradient-to-r from-[#C084FC] to-[#9333EA] py-1.5 text-center text-[10px] font-bold text-black">
+                      Share My Contact
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            <FloatingCursor
+              reducedMotion={reducedMotion}
+              clicking={exCursorClicking}
+              style={exCursorStyle}
             />
           </>
         )

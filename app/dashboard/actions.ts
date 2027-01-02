@@ -7,6 +7,7 @@ import { findLinkedPhysicalCard } from '@/lib/claim-card'
 import { pickPrimaryOwnedProfile } from '@/lib/profile-ownership'
 import { sendAdminProfileNotification } from '@/lib/admin-notifications'
 import { mergeGalleryWithExistingViews, normalizeGalleryItems } from '@/lib/gallery-utils'
+import type { ContactLead } from '@/lib/types'
 
 export type SupabaseErrorInfo = {
   code?: string | null
@@ -38,6 +39,10 @@ function stripMissingOptionalColumns(
   const withoutCols = { ...payload }
   let removed = false
 
+  if (/show_exchange_contact/i.test(errorMessage)) {
+    delete withoutCols.show_exchange_contact
+    removed = true
+  }
   if (/status_text|status_tone|show_status/i.test(errorMessage)) {
     delete withoutCols.status_text
     delete withoutCols.status_tone
@@ -817,4 +822,98 @@ export async function submitCompleteProfileOrderAction(input: {
   }).catch(() => {})
 
   return { ok: true, profile: saved as Record<string, any> }
+}
+
+export async function fetchOwnContactLeadsAction(profileId?: string): Promise<{
+  ok: boolean
+  leads: ContactLead[]
+  schemaMissing?: boolean
+  error?: string
+}> {
+  const supabase = createClient()
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser()
+
+  if (authError || !user) {
+    return { ok: false, leads: [], error: 'Authentication required.' }
+  }
+
+  let query = supabase
+    .from('contact_leads')
+    .select(
+      'id, profile_id, profile_username, visitor_name, visitor_phone, visitor_email, visitor_social, note, is_read, created_at'
+    )
+    .order('created_at', { ascending: false })
+    .limit(100)
+
+  const targetId = typeof profileId === 'string' ? profileId.trim() : ''
+  if (targetId) {
+    query = query.eq('profile_id', targetId)
+  }
+
+  const { data, error } = await query
+  if (error) {
+    if (/contact_leads|42P01|does not exist|schema cache/i.test(error.message || '')) {
+      return { ok: true, leads: [], schemaMissing: true }
+    }
+    return { ok: false, leads: [], error: error.message || 'Could not load contacts.' }
+  }
+
+  return { ok: true, leads: (data || []) as ContactLead[] }
+}
+
+export async function markContactLeadReadAction(
+  leadId: string,
+  isRead: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  const id = typeof leadId === 'string' ? leadId.trim() : ''
+  if (!id) return { ok: false, error: 'Missing contact id.' }
+
+  const supabase = createClient()
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser()
+
+  if (authError || !user) {
+    return { ok: false, error: 'Authentication required.' }
+  }
+
+  const { error } = await supabase
+    .from('contact_leads')
+    .update({ is_read: isRead })
+    .eq('id', id)
+
+  if (error) {
+    return { ok: false, error: error.message || 'Could not update lead status.' }
+  }
+
+  return { ok: true }
+}
+
+export async function deleteContactLeadAction(
+  leadId: string
+): Promise<{ ok: boolean; error?: string }> {
+  const id = typeof leadId === 'string' ? leadId.trim() : ''
+  if (!id) return { ok: false, error: 'Missing contact id.' }
+
+  const supabase = createClient()
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser()
+
+  if (authError || !user) {
+    return { ok: false, error: 'Authentication required.' }
+  }
+
+  const { error } = await supabase.from('contact_leads').delete().eq('id', id)
+
+  if (error) {
+    return { ok: false, error: error.message || 'Could not delete contact.' }
+  }
+
+  return { ok: true }
 }

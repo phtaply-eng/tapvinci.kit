@@ -66,6 +66,7 @@ const DEFAULT_GUEST_PROFILE = {
   show_youtube: true,
   show_verified_badge: true,
   show_stats: true,
+  show_exchange_contact: true,
   status_text: '',
   status_tone: 'green',
   show_status: true,

@@ -85,6 +85,7 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'course',
   'socials_visible',
   'show_stats',
+  'show_exchange_contact',
   'status_text',
   'status_tone',
   'show_status',
@@ -895,7 +896,7 @@ export async function updateOrderAction(
     // Retry cleanly if an optional newer column is missing in live Supabase
     if (
       error &&
-      /show_verified_badge|show_reviews|show_review_comments|status_text|status_tone|show_status|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(
+      /show_verified_badge|show_reviews|show_review_comments|show_exchange_contact|status_text|status_tone|show_status|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(
         error.message
       )
     ) {
@@ -903,6 +904,7 @@ export async function updateOrderAction(
       if (/show_verified_badge/i.test(error.message)) delete retryPatch.show_verified_badge
       if (/show_reviews/i.test(error.message)) delete retryPatch.show_reviews
       if (/show_review_comments/i.test(error.message)) delete retryPatch.show_review_comments
+      if (/show_exchange_contact/i.test(error.message)) delete retryPatch.show_exchange_contact
       if (/status_text/i.test(error.message)) delete retryPatch.status_text
       if (/status_tone/i.test(error.message)) delete retryPatch.status_tone
       if (/show_status/i.test(error.message)) delete retryPatch.show_status

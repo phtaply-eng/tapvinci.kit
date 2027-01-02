@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import TaplyTemplate from '../../components/TaplyTemplate'
 import UnifiedEditForm from '../../components/dashboard/UnifiedEditForm'
+import { DashboardInsightsAndLeads } from '../../components/dashboard/DashboardInsightsAndLeads'
 import { createClient } from '@/lib/supabase-browser'
 import HamburgerMenu from '@/components/HamburgerMenu'
 import PaymentModal, { type PaymentSubmission, type PlanTier } from '../../components/PaymentModal'
@@ -57,6 +58,7 @@ const DEFAULT_PROFILE_DATA = {
   show_youtube: true,
   show_verified_badge: true,
   show_stats: true,
+  show_exchange_contact: true,
   status_text: '',
   status_tone: 'green',
   show_status: true,
@@ -473,6 +475,8 @@ export default function DashboardClient({
                       )}
                     </div>
                   )}
+
+                  <DashboardInsightsAndLeads profile={profile} showToast={showToast} />
 
                   <UnifiedEditForm
                     profile={profile}

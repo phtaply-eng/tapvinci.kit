@@ -924,7 +924,7 @@ export default function UnifiedEditForm({
                 My QR Pass
               </p>
               <p className="mt-0.5 text-[10px] text-zinc-500">
-                Show the frosted My QR button in Quick Actions to pop open your scan card.
+                Show the My QR button in Quick Actions to pop open your scan card.
               </p>
             </div>
             <VisibilityToggle
@@ -932,6 +932,29 @@ export default function UnifiedEditForm({
               onToggle={() => toggleVisibility('my_qr')}
               label="My QR Pass"
             />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-zinc-300">
+                <i className="fa-solid fa-handshake text-[#D4AF37]" aria-hidden="true" />
+                Exchange Contact
+              </p>
+              <p className="mt-0.5 text-[10px] text-zinc-500">
+                Let visitors send their contact details directly to your Dashboard.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <InfoIconButton
+                onClick={() => setActiveTutorial('exchange_contact')}
+                label="Exchange Contact"
+              />
+              <VisibilityToggle
+                visible={profile.show_exchange_contact !== false}
+                onToggle={() => toggleProfileFlag('show_exchange_contact')}
+                label="Exchange Contact"
+              />
+            </div>
           </div>
         </div>
       </div>

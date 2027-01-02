@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import LoginModal from '@/components/LoginModal'
 import ProfileReviewModal from '@/components/ProfileReviewModal'
+import ExchangeContactModal from '@/components/ExchangeContactModal'
 import { SingleStarSVG, StarRatingSVG } from '@/components/StarRating'
 import SpotifyPlayer from '@/components/SpotifyPlayer'
 import YouTubePlayer from '@/components/YouTubePlayer'
@@ -136,6 +137,7 @@ export default function TaplyTemplate({
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [activeTab, setActiveTab] = useState<'gcash' | 'maya'>('gcash')
   const [showReviewModal, setShowReviewModal] = useState(false)
+  const [showExchangeModal, setShowExchangeModal] = useState(false)
   const [showAllReviewsModal, setShowAllReviewsModal] = useState(false)
   const [showQrPassModal, setShowQrPassModal] = useState(false)
   const [qrCopied, setQrCopied] = useState(false)
@@ -361,6 +363,10 @@ export default function TaplyTemplate({
   const statusToneObj = resolveStatusTone(localProfile.status_tone)
   const showMyQrBtn =
     localProfile.socials_visible?.my_qr !== false &&
+    !isLivePreview &&
+    Boolean(String(localProfile.username || '').trim())
+  const showExchangeContact =
+    localProfile.show_exchange_contact !== false &&
     !isLivePreview &&
     Boolean(String(localProfile.username || '').trim())
   const publicProfileUrl = (() => {
@@ -1144,6 +1150,20 @@ export default function TaplyTemplate({
           <span className="whitespace-nowrap text-[11px] font-semibold leading-none">Save Contact</span>
         </button>
 
+        {showExchangeContact && (
+          <button
+            type="button"
+            onClick={() => setShowExchangeModal(true)}
+            className="flex flex-shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border-0 py-2.5 px-4 shadow-sm transition-transform duration-150 active:scale-95"
+            style={pillBtnStyle}
+          >
+            <i className="fa-solid fa-handshake text-sm shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap text-[11px] font-semibold leading-none">
+              Exchange Contact
+            </span>
+          </button>
+        )}
+
         {(gcashQR || mayaQR) && (
           <button
             type="button"
@@ -1768,6 +1788,17 @@ export default function TaplyTemplate({
           </div>,
           document.body
         )}
+
+      <ExchangeContactModal
+        isOpen={showExchangeModal}
+        onClose={() => setShowExchangeModal(false)}
+        profileUsername={String(localProfile.username || '')}
+        profileName={String(localProfile.name || localProfile.username || 'TapVinci')}
+        isDark={isDark}
+        accentColor={secondary}
+        buttonGradient={themeTokens.gradient}
+        buttonText={themeTokens.buttonText}
+      />
 
       <ProfileReviewModal
         isOpen={showReviewModal}

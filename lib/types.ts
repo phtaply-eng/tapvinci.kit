@@ -1,6 +1,19 @@
 export type SocialKey = 'facebook'|'instagram'|'tiktok'|'messenger'|'linkedin'|'youtube'|'whatsapp'|'website'|'twitter'|'threads'|'snapchat'
 export type GalleryItem = { src: string; alt?: string; views?: number }
 
+export type ContactLead = {
+  id: string
+  profile_id: string
+  profile_username: string
+  visitor_name: string
+  visitor_phone?: string | null
+  visitor_email?: string | null
+  visitor_social?: string | null
+  note?: string | null
+  is_read: boolean
+  created_at: string
+}
+
 export type ProfileReview = {
   id: string
   name: string
@@ -63,6 +76,7 @@ export type Profile = {
   show_youtube?: boolean
   show_verified_badge?: boolean
   show_stats?: boolean
+  show_exchange_contact?: boolean
   status_text?: string | null
   status_tone?: string | null
   show_status?: boolean
