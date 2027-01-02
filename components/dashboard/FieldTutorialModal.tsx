@@ -25,6 +25,7 @@ export type TutorialTopic =
   | 'youtube'
   | 'gallery'
   | 'socials'
+  | 'custom_links'
   | 'phone'
   | 'email'
   | 'address'
@@ -114,6 +115,10 @@ const TOPIC_META: Record<TutorialTopic, { heading: string; subtitle: string }> =
   socials: {
     heading: 'How Social Links Work',
     subtitle: 'Controls which app buttons appear under Social Media',
+  },
+  custom_links: {
+    heading: 'How Custom CTA Buttons Work',
+    subtitle: 'Adds up to 4 custom link buttons directly on your card',
   },
   phone: {
     heading: 'How Phone Works',
@@ -1230,6 +1235,53 @@ export function FieldTutorialModal({ topic, onClose }: Props) {
             <FloatingCursor reducedMotion={reducedMotion} clicking={toggleClicking} style={toggleCursor} />
           </>
         )
+
+      case 'custom_links': {
+        const addedLink = reducedMotion || (elapsed >= 2900 && elapsed < 8250)
+        const ctaCursorClicking = !reducedMotion && elapsed >= 2550 && elapsed < 2950
+        const ctaCursorStyle = reducedMotion
+          ? { left: '50%', top: '74%', opacity: 0 }
+          : elapsed >= 3400
+            ? { left: '50%', top: '72%', opacity: fadeOut ? 0 : 1 }
+            : { left: '52%', top: '26%', opacity: fadeOut ? 0 : 1 }
+
+        return (
+          <>
+            <div className={wrapCls}>
+              <div className="rounded-xl border border-zinc-800 bg-[#0d0d10] p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+                  <span>Custom CTA Buttons</span>
+                  <span className="text-[#E8C766]">{addedLink ? '2 / 4' : '1 / 4'}</span>
+                </div>
+                <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-2.5 py-1.5 text-[10.5px] text-zinc-200">
+                  Book a Free Discovery Call
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-zinc-800/90 bg-[#121214] p-4 space-y-2">
+                <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
+                  Quick Links
+                </p>
+                <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2.5 text-xs font-semibold text-white">
+                  <span>Book a Free Discovery Call</span>
+                  <span className="text-[#D4AF37]">↗</span>
+                </div>
+                {addedLink && (
+                  <div className="flex items-center justify-between rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3.5 py-2.5 text-xs font-semibold text-white">
+                    <span>Download 2027 Rate Card</span>
+                    <span className="text-[#D4AF37]">↗</span>
+                  </div>
+                )}
+              </div>
+            </div>
+            <FloatingCursor
+              reducedMotion={reducedMotion}
+              clicking={ctaCursorClicking}
+              style={ctaCursorStyle}
+            />
+          </>
+        )
+      }
 
       case 'phone':
         return renderTypedFieldPreview({

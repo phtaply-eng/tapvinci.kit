@@ -1,6 +1,15 @@
 export type SocialKey = 'facebook'|'instagram'|'tiktok'|'messenger'|'linkedin'|'youtube'|'whatsapp'|'website'|'twitter'|'threads'|'snapchat'
 export type GalleryItem = { src: string; alt?: string; views?: number }
 
+export type LeadStatus = 'new' | 'contacted' | 'won'
+
+export type CustomLinkItem = {
+  id: string
+  label: string
+  url: string
+  visible: boolean
+}
+
 export type ContactLead = {
   id: string
   profile_id: string
@@ -11,6 +20,8 @@ export type ContactLead = {
   visitor_social?: string | null
   note?: string | null
   is_read: boolean
+  lead_status?: LeadStatus | null
+  owner_note?: string | null
   created_at: string
 }
 
@@ -55,6 +66,7 @@ export type Profile = {
   gallery?: (GalleryItem|string)[]
   socials?: Partial<Record<SocialKey,string>>
   socials_visible?: Record<string, boolean>
+  custom_links?: CustomLinkItem[] | null
   spotify_url?: string | null
   youtube_url?: string | null
   is_admin?: boolean

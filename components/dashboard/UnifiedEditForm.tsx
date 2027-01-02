@@ -16,6 +16,7 @@ import {
 } from '../../lib/profile-config'
 import { Field, InfoIconButton, VisibilityToggle, inputCls, labelCls } from './FormControls'
 import { StatusPillEditor } from './StatusPillEditor'
+import { CustomLinksEditor } from './CustomLinksEditor'
 
 const BUCKET = 'profile-images'
 const MAX_INPUT_BYTES = 20 * 1024 * 1024
@@ -904,6 +905,7 @@ export default function UnifiedEditForm({
 
       {/* SOCIAL LINKS TAB / SECTION */}
       {showSection('links') && (
+        <>
         <div className={bentoCardCls}>
           <div>
             <div className="flex items-center justify-between gap-2">
@@ -986,6 +988,13 @@ export default function UnifiedEditForm({
             </button>
           )}
         </div>
+
+        <CustomLinksEditor
+          value={profile.custom_links}
+          onChange={(next) => patch({ custom_links: next })}
+          onInfo={() => setActiveTutorial('custom_links')}
+        />
+        </>
       )}
 
       {/* CONTACT TAB / SECTIONS */}

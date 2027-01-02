@@ -8,7 +8,8 @@ import { pickPrimaryOwnedProfile } from '@/lib/profile-ownership'
 import { sendAdminProfileNotification } from '@/lib/admin-notifications'
 import { mergeGalleryWithExistingViews, normalizeGalleryItems } from '@/lib/gallery-utils'
 import { RESERVED_USERNAMES } from '@/lib/reserved-usernames'
-import type { ContactLead } from '@/lib/types'
+import { normalizeLeadStatus, sanitizeCustomLinksForSave } from '@/lib/custom-links'
+import type { ContactLead, LeadStatus } from '@/lib/types'
 
 export type SupabaseErrorInfo = {
   code?: string | null
@@ -31,6 +32,9 @@ function sanitizeStatusFields(payload: Record<string, any>) {
   if ('show_status' in payload) {
     payload.show_status = payload.show_status !== false
   }
+  if ('custom_links' in payload) {
+    payload.custom_links = sanitizeCustomLinksForSave(payload.custom_links)
+  }
 }
 
 function stripMissingOptionalColumns(
@@ -40,6 +44,10 @@ function stripMissingOptionalColumns(
   const withoutCols = { ...payload }
   let removed = false
 
+  if (/custom_links/i.test(errorMessage)) {
+    delete withoutCols.custom_links
+    removed = true
+  }
   if (/show_exchange_contact/i.test(errorMessage)) {
     delete withoutCols.show_exchange_contact
     removed = true
@@ -847,6 +855,7 @@ export async function fetchOwnContactLeadsAction(profileId?: string): Promise<{
   ok: boolean
   leads: ContactLead[]
   schemaMissing?: boolean
+  crmSchemaMissing?: boolean
   error?: string
 }> {
   const supabase = createClient()
@@ -859,28 +868,109 @@ export async function fetchOwnContactLeadsAction(profileId?: string): Promise<{
     return { ok: false, leads: [], error: 'Authentication required.' }
   }
 
-  let query = supabase
-    .from('contact_leads')
-    .select(
-      'id, profile_id, profile_username, visitor_name, visitor_phone, visitor_email, visitor_social, note, is_read, created_at'
-    )
-    .order('created_at', { ascending: false })
-    .limit(100)
-
   const targetId = typeof profileId === 'string' ? profileId.trim() : ''
-  if (targetId) {
-    query = query.eq('profile_id', targetId)
+  const buildQuery = (columns: string) => {
+    let q = supabase
+      .from('contact_leads')
+      .select(columns)
+      .order('created_at', { ascending: false })
+      .limit(100)
+    if (targetId) q = q.eq('profile_id', targetId)
+    return q
   }
 
-  const { data, error } = await query
+  const fullCols =
+    'id, profile_id, profile_username, visitor_name, visitor_phone, visitor_email, visitor_social, note, is_read, lead_status, owner_note, created_at'
+  const { data, error } = await buildQuery(fullCols)
+
   if (error) {
+    if (/lead_status|owner_note/i.test(error.message || '')) {
+      const baseCols =
+        'id, profile_id, profile_username, visitor_name, visitor_phone, visitor_email, visitor_social, note, is_read, created_at'
+      const fallback = await buildQuery(baseCols)
+      if (!fallback.error) {
+        const mapped = ((fallback.data || []) as unknown as ContactLead[]).map((row) => ({
+          ...row,
+          lead_status: 'new' as LeadStatus,
+          owner_note: null,
+        }))
+        return { ok: true, leads: mapped, crmSchemaMissing: true }
+      }
+    }
+
     if (/contact_leads|42P01|does not exist|schema cache/i.test(error.message || '')) {
       return { ok: true, leads: [], schemaMissing: true }
     }
     return { ok: false, leads: [], error: error.message || 'Could not load contacts.' }
   }
 
-  return { ok: true, leads: (data || []) as ContactLead[] }
+  const normalized = ((data || []) as unknown as ContactLead[]).map((row) => ({
+    ...row,
+    lead_status: normalizeLeadStatus(row.lead_status),
+    owner_note: row.owner_note ?? null,
+  }))
+
+  return { ok: true, leads: normalized }
+}
+
+export async function updateContactLeadCrmAction(
+  leadId: string,
+  patch: { lead_status?: LeadStatus; owner_note?: string | null }
+): Promise<{ ok: boolean; lead_status?: LeadStatus; owner_note?: string | null; error?: string }> {
+  const id = typeof leadId === 'string' ? leadId.trim() : ''
+  if (!id) return { ok: false, error: 'Missing contact id.' }
+
+  const updatePayload: Record<string, unknown> = {}
+  if (patch.lead_status !== undefined) {
+    const cleanStatus = String(patch.lead_status).trim().toLowerCase()
+    if (cleanStatus !== 'new' && cleanStatus !== 'contacted' && cleanStatus !== 'won') {
+      return { ok: false, error: 'Invalid lead status.' }
+    }
+    updatePayload.lead_status = cleanStatus
+    if (cleanStatus !== 'new') {
+      updatePayload.is_read = true
+    }
+  }
+  if (patch.owner_note !== undefined) {
+    const cleanNote =
+      typeof patch.owner_note === 'string' ? patch.owner_note.trim().slice(0, 300) : ''
+    updatePayload.owner_note = cleanNote || null
+  }
+
+  if (Object.keys(updatePayload).length === 0) {
+    return { ok: false, error: 'Nothing to update.' }
+  }
+
+  const supabase = createClient()
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser()
+
+  if (authError || !user) {
+    return { ok: false, error: 'Authentication required.' }
+  }
+
+  const { error } = await supabase
+    .from('contact_leads')
+    .update(updatePayload)
+    .eq('id', id)
+
+  if (error) {
+    if (/lead_status|owner_note/i.test(error.message || '')) {
+      return {
+        ok: false,
+        error: 'Run supabase-crm-custom-links.sql in Supabase SQL Editor first to save CRM fields.',
+      }
+    }
+    return { ok: false, error: error.message || 'Could not update lead.' }
+  }
+
+  return {
+    ok: true,
+    lead_status: updatePayload.lead_status as LeadStatus | undefined,
+    owner_note: updatePayload.owner_note as string | null | undefined,
+  }
 }
 
 export async function markContactLeadReadAction(

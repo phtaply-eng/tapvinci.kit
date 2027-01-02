@@ -11,6 +11,7 @@ import {
   type TapVinciPaymentMethod,
 } from '@/lib/payment-qr-config'
 import { mergeGalleryWithExistingViews } from '@/lib/gallery-utils'
+import { sanitizeCustomLinksForSave } from '@/lib/custom-links'
 
 const CARD_PREFIX = 'TAPV'
 // The cards_tier_check constraint only allows 'student' or 'professional'.
@@ -84,6 +85,7 @@ const ALLOWED_PROFILE_UPDATE_FIELDS = new Set([
   'year_level',
   'course',
   'socials_visible',
+  'custom_links',
   'show_stats',
   'show_exchange_contact',
   'status_text',
@@ -861,6 +863,8 @@ export async function updateOrderAction(
     } else if (key === 'status_tone') {
       const clean = typeof value === 'string' ? value.trim().toLowerCase() : ''
       patch[key] = ['green', 'gold', 'blue', 'amber'].includes(clean) ? clean : 'green'
+    } else if (key === 'custom_links') {
+      patch[key] = sanitizeCustomLinksForSave(value)
     } else {
       patch[key] = value
     }
@@ -896,7 +900,7 @@ export async function updateOrderAction(
     // Retry cleanly if an optional newer column is missing in live Supabase
     if (
       error &&
-      /show_verified_badge|show_reviews|show_review_comments|show_exchange_contact|status_text|status_tone|show_status|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(
+      /show_verified_badge|show_reviews|show_review_comments|show_exchange_contact|custom_links|status_text|status_tone|show_status|youtube_url|show_youtube|taps|streak|tap_count|streak_count/i.test(
         error.message
       )
     ) {
@@ -905,6 +909,7 @@ export async function updateOrderAction(
       if (/show_reviews/i.test(error.message)) delete retryPatch.show_reviews
       if (/show_review_comments/i.test(error.message)) delete retryPatch.show_review_comments
       if (/show_exchange_contact/i.test(error.message)) delete retryPatch.show_exchange_contact
+      if (/custom_links/i.test(error.message)) delete retryPatch.custom_links
       if (/status_text/i.test(error.message)) delete retryPatch.status_text
       if (/status_tone/i.test(error.message)) delete retryPatch.status_tone
       if (/show_status/i.test(error.message)) delete retryPatch.show_status

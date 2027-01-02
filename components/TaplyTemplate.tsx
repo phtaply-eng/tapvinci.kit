@@ -17,6 +17,7 @@ import { resolveProfileTheme, resolveStatusTone } from '../lib/profile-config'
 import { isProfileOwner } from '../lib/profile-ownership'
 import { isOptimizableImageSrc } from '../lib/image-utils'
 import { formatCompactCount, sanitizeGalleryViews } from '../lib/gallery-utils'
+import { sanitizeCustomLinksForSave } from '../lib/custom-links'
 import { createClient } from '../lib/supabase-browser'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
@@ -369,6 +370,9 @@ export default function TaplyTemplate({
     localProfile.show_exchange_contact !== false &&
     !isLivePreview &&
     Boolean(String(localProfile.username || '').trim())
+  const customLinks = sanitizeCustomLinksForSave(localProfile.custom_links).filter(
+    (item) => item.visible !== false
+  )
   const publicProfileUrl = (() => {
     const uname = String(localProfile.username || '').trim()
     if (!uname) return ''
@@ -1212,6 +1216,32 @@ export default function TaplyTemplate({
           <span className="whitespace-nowrap text-[11px] font-semibold leading-none">Share</span>
         </button>
       </div>
+
+      {customLinks.length > 0 && (
+        <div className="mt-4 space-y-2" aria-label="Custom quick links">
+          {customLinks.map((cta) => {
+            const isExternal = /^https?:\/\//i.test(cta.url)
+            return (
+              <a
+                key={cta.id}
+                href={cta.url}
+                target={isExternal ? '_blank' : undefined}
+                rel={isExternal ? 'noopener noreferrer' : undefined}
+                className="taply-custom-cta-btn"
+              >
+                <span className="truncate">{cta.label}</span>
+                <span
+                  className="taply-custom-cta-arrow"
+                  style={{ color: secondary }}
+                  aria-hidden="true"
+                >
+                  ↗
+                </span>
+              </a>
+            )
+          })}
+        </div>
+      )}
     </section>
   )
 

@@ -34,6 +34,7 @@ const DEFAULT_PROFILE_DATA = {
   gallery: [],
   socials: { ...DEFAULT_SOCIALS },
   socials_visible: { ...DEFAULT_VISIBLE },
+  custom_links: [],
   spotify_url: '',
   youtube_url: '',
   school: '',

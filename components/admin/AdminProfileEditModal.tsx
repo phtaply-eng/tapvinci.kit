@@ -14,6 +14,9 @@ import { getDisplayName, type AdminProfileRow } from '@/lib/admin-helpers'
 import { getStreakCount, getTapCount } from '@/lib/profile-display'
 import { Field, VisibilityToggle, inputCls } from '@/components/dashboard/FormControls'
 import { StatusPillEditor } from '@/components/dashboard/StatusPillEditor'
+import { CustomLinksEditor } from '@/components/dashboard/CustomLinksEditor'
+import { normalizeCustomLinks, sanitizeCustomLinksForSave } from '@/lib/custom-links'
+import type { CustomLinkItem } from '@/lib/types'
 import { EWalletLogo } from '@/components/EWalletLogo'
 import {
   resetViewsAsAdmin,
@@ -49,6 +52,7 @@ type EditFormState = {
   phone: string
   email: string
   socials: Record<string, string>
+  custom_links: CustomLinkItem[]
   address: string
   mapsLink: string
   hero_image: string
@@ -95,6 +99,7 @@ const EMPTY_FORM: EditFormState = {
   phone: '',
   email: '',
   socials: {},
+  custom_links: [],
   address: '',
   mapsLink: '',
   hero_image: '',
@@ -253,6 +258,7 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       phone: String(profile.phone || ''),
       email: String(profile.email || ''),
       socials,
+      custom_links: normalizeCustomLinks(profile.custom_links),
       socials_visible: socialsVisible,
       address: String(profile.address || ''),
       mapsLink: String(profile.mapsLink || profile.maps_link || ''),
@@ -426,6 +432,7 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
       address: form.address.trim(),
       mapsLink: form.mapsLink.trim(),
       socials,
+      custom_links: sanitizeCustomLinksForSave(form.custom_links),
       socials_visible: socialsVisible,
       hero_image: form.hero_image,
       avatar_url: form.hero_image,
@@ -1062,6 +1069,15 @@ export default function AdminProfileEditModal({ profile, onClose, onSaved, toast
                 </div>
               )
             })}
+          </div>
+
+          {/* CUSTOM CTA BUTTONS */}
+          <div className="border-t border-zinc-800/80 pt-4">
+            <CustomLinksEditor
+              accentBorder
+              value={form.custom_links}
+              onChange={(next) => setForm((p) => ({ ...p, custom_links: next }))}
+            />
           </div>
 
           {/* QUICK ACTIONS & CONTACT */}
