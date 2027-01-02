@@ -34,10 +34,10 @@ export function StatusPillEditor({
 
   return (
     <div
-      className={`rounded-xl border p-3 space-y-3 ${
+      className={`rounded-xl border p-3.5 space-y-3 ${
         accentBorder
           ? 'border-[#D4AF37]/25 bg-zinc-950/60'
-          : 'border-zinc-800 bg-zinc-950/40'
+          : 'border-white/[0.08] bg-white/[0.03]'
       }`}
     >
       <div className="flex items-center justify-between gap-3">
@@ -79,7 +79,7 @@ export function StatusPillEditor({
               className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold transition ${
                 isSelected
                   ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#E8C766]'
-                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                  : 'border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:border-white/20 hover:text-white'
               }`}
             >
               {preset}

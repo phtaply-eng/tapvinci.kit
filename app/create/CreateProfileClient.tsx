@@ -470,9 +470,9 @@ export default function CreateProfileClient({
       />
 
       <style jsx global>{`
-        .dashboard-slider-wrapper { overflow: hidden !important; display: block !important; }
+        .dashboard-slider-wrapper { overflow-x: clip !important; overflow-y: visible !important; display: block !important; }
         .dashboard-slider { height: auto !important; min-height: auto !important; align-items: flex-start !important; }
-        .edit-panel { height: auto !important; min-height: auto !important; padding-bottom: 24px !important; margin-bottom: 0 !important; }
+        .edit-panel { height: auto !important; min-height: auto !important; margin-bottom: 0 !important; }
         .live-panel { height: auto !important; min-height: auto !important; padding-bottom: 0 !important; margin-bottom: 0 !important; }
         .floating-toggle-btn { transition: opacity .3s ease, transform .3s ease; }
         body:has(.menu-panel.open) .floating-toggle-btn { opacity: 0 !important; transform: translateY(16px) !important; pointer-events: none !important; }
@@ -514,12 +514,12 @@ export default function CreateProfileClient({
           >
             <div
               ref={editPanelRef}
-              className="h-auto min-h-0 w-[50%] flex-shrink-0 p-4 pb-6 lg:px-6"
+              className="h-auto min-h-0 w-[50%] flex-shrink-0 p-4 pb-24 sm:pb-10 lg:px-6"
               style={{ height: 'auto', minHeight: 0 }}
             >
-              <div className="mx-auto h-auto min-h-0 max-w-7xl" style={{ height: 'auto', minHeight: 0 }}>
+              <div className="mx-auto h-auto min-h-0 max-w-3xl" style={{ height: 'auto', minHeight: 0 }}>
                 <div
-                  className="edit-panel h-auto min-h-0 space-y-4 rounded-2xl bg-zinc-900 p-6 pb-6"
+                  className="edit-panel h-auto min-h-0 space-y-5 rounded-3xl border border-white/[0.08] bg-[#0B0B0D]/90 p-5 sm:p-7 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_28px_80px_rgba(0,0,0,0.65)]"
                   style={{ height: 'auto', minHeight: 0 }}
                 >
                   {finalizing && (
@@ -562,16 +562,16 @@ export default function CreateProfileClient({
                   )}
 
                   {!finalizing && !finalizeError && (
-                    <div className="rounded-xl border border-zinc-700 bg-zinc-950/60 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-xs text-zinc-300">
-                        Draft saved in your browser — fill out your profile, check Live Preview, and click{' '}
-                        <b className="text-white">Save Profile</b> when ready to pick a plan and activate.
+                    <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs leading-relaxed text-zinc-300">
+                        Draft saved in your browser — customize your card, check Live Preview, and tap{' '}
+                        <b className="text-white">Save Profile</b> when ready to activate.
                       </p>
                       {pendingPaymentDraft && isAuthenticated && (
                         <button
                           type="button"
                           onClick={() => void finalizeOrderAfterAuth(profile, pendingPaymentDraft)}
-                          className="rounded-lg bg-[#E8C766] hover:bg-[#D4AF37] px-3 py-1.5 text-[11px] font-bold text-black transition"
+                          className="rounded-full bg-[#E8C766] hover:bg-[#D4AF37] px-3.5 py-1.5 text-[11px] font-bold text-black transition"
                         >
                           Submit Saved Order
                         </button>

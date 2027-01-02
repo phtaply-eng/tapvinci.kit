@@ -9,21 +9,18 @@ import type { ReactNode } from 'react'
  * these so inputs, labels and visibility pills can never drift apart.
  */
 
-/** Single input style for every dashboard field. */
+/** Translucent dark glass input style for every dashboard field. */
 export const inputCls =
-  'w-full rounded-xl border border-zinc-700 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none transition focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/10'
+  'w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 outline-none transition focus:border-[#D4AF37]/65 focus:bg-white/[0.06] focus:ring-2 focus:ring-[#D4AF37]/15'
 
 /** Single label style for every dashboard field. */
 export const labelCls =
   'mb-1.5 block text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400'
 
 /**
- * Public-visibility pill shown next to a field label.
- * ON  = gold "Show" (value renders on the public card)
- * OFF = gray  "Hide" (value is saved but not rendered)
- *
- * The classes below are the only approved visibility colors. Do not create
- * per-section variants.
+ * iOS-style pill toggle switch shown next to a field or section row.
+ * ON  = TapVinci Gold (#D4AF37) with white sliding knob
+ * OFF = Translucent muted slate (zinc-700/80)
  */
 export function VisibilityToggle({
   visible,
@@ -37,18 +34,23 @@ export function VisibilityToggle({
   return (
     <button
       type="button"
-      onClick={onToggle}
+      role="switch"
+      aria-checked={visible}
       aria-pressed={visible}
+      onClick={onToggle}
       aria-label={`${visible ? 'Hide' : 'Show'} ${label} on the public profile`}
       title={visible ? `Hide ${label} from the public card` : `Show ${label} on the public card`}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider transition ${
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-200 ${
         visible
-          ? 'border-[#D4AF37]/35 bg-[#D4AF37]/10 text-[#D4AF37] hover:bg-[#D4AF37]/20'
-          : 'border-zinc-700 bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+          ? 'border-[#D4AF37]/70 bg-[#D4AF37]'
+          : 'border-white/10 bg-zinc-700/80 hover:bg-zinc-600/80'
       }`}
     >
-      <i className={`fa-solid ${visible ? 'fa-eye' : 'fa-eye-slash'}`} />
-      {visible ? 'Show' : 'Hide'}
+      <span
+        className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+          visible ? 'translate-x-[18px]' : 'translate-x-[2px]'
+        }`}
+      />
     </button>
   )
 }
@@ -69,7 +71,7 @@ export function InfoIconButton({
       onClick={onClick}
       aria-label={`How ${label} works`}
       title={`See what ${label} does`}
-      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-zinc-600/80 bg-zinc-800/90 text-[10px] font-bold text-zinc-300 transition hover:border-zinc-400 hover:bg-zinc-700 hover:text-white"
+      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-[10px] font-bold text-zinc-300 transition hover:border-[#D4AF37]/50 hover:bg-white/[0.12] hover:text-white"
     >
       i
     </button>
@@ -77,8 +79,7 @@ export function InfoIconButton({
 }
 
 /**
- * Label row + optional info button / visibility pill + field body. Use this for every
- * toggleable field so spacing and typography stay identical.
+ * Label row + optional info button / visibility switch + field body.
  */
 export function Field({
   label,
@@ -100,7 +101,7 @@ export function Field({
       <div className="flex items-center justify-between gap-2">
         <span className={labelCls}>{label}</span>
         {(onInfo || (onToggle && typeof visible === 'boolean')) && (
-          <div className="mb-1.5 flex items-center gap-1.5">
+          <div className="mb-1.5 flex items-center gap-2">
             {onInfo && <InfoIconButton onClick={onInfo} label={label} />}
             {onToggle && typeof visible === 'boolean' && (
               <VisibilityToggle visible={visible} onToggle={onToggle} label={label} />
@@ -109,7 +110,7 @@ export function Field({
         )}
       </div>
       {children}
-      {hint ? <p className="mt-1.5 text-[10px] text-zinc-500">{hint}</p> : null}
+      {hint ? <p className="mt-1.5 text-[10.5px] text-zinc-500">{hint}</p> : null}
     </div>
   )
 }
