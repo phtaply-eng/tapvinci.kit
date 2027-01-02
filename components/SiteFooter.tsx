@@ -14,7 +14,12 @@ export default function SiteFooter({ copyright = '' }: { copyright?: string }) {
           <Link href="/create" className="tv-btn tv-btn-gold tv-btn-sm">Create a Profile</Link>
           <a href="mailto:hello.tapvinci@gmail.com" className="tv-btn tv-btn-glass tv-btn-sm">Contact</a>
         </div>
-        <p className="tv-copy">{copyright}</p>
+        <div className="mt-6 flex items-center justify-center gap-4 text-[11px] font-medium text-white/45">
+          <Link href="/privacy" className="transition hover:text-[#D4AF37]">Privacy Policy</Link>
+          <span aria-hidden="true" className="text-white/20">•</span>
+          <Link href="/terms" className="transition hover:text-[#D4AF37]">Terms of Service</Link>
+        </div>
+        <p className="tv-copy" style={{ marginTop: '14px' }}>{copyright}</p>
       </div>
     </footer>
   )

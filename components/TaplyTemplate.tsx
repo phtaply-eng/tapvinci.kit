@@ -629,6 +629,12 @@ export default function TaplyTemplate({
   }
 
   const saveContact = async () => {
+    const cleanUsername = String(localProfile.username || '').trim().toLowerCase()
+    if (!isLivePreview && cleanUsername && typeof window !== 'undefined') {
+      window.location.assign(`/api/vcard/${encodeURIComponent(cleanUsername)}`)
+      return
+    }
+
     let photoLine = ''
     
     // Try to fetch the image and convert it to Base64 for the vCard
@@ -640,19 +646,23 @@ export default function TaplyTemplate({
           
         const res = await fetch(imageUrl)
         const blob = await res.blob()
-        
-        const base64data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onloadend = () => resolve(reader.result as string)
-          reader.onerror = reject
-          reader.readAsDataURL(blob)
-        })
-        
-        // Extract just the raw base64 string
-        const base64String = base64data.split(',')[1]
-        if (base64String) {
-          // ENCODING=B embeds the image directly into the file
-          photoLine = `PHOTO;ENCODING=B;TYPE=JPEG:${base64String}`
+
+        if (blob.type.toLowerCase().includes('webp')) {
+          photoLine = `PHOTO;VALUE=URI:${imageUrl}`
+        } else {
+          const base64data = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onloadend = () => resolve(reader.result as string)
+            reader.onerror = reject
+            reader.readAsDataURL(blob)
+          })
+
+          // Extract just the raw base64 string
+          const base64String = base64data.split(',')[1]
+          if (base64String) {
+            const vcardType = blob.type.toLowerCase().includes('png') ? 'PNG' : 'JPEG'
+            photoLine = `PHOTO;ENCODING=B;TYPE=${vcardType}:${base64String}`
+          }
         }
       } catch (error) {
         console.warn('Could not embed photo in vCard:', error)
@@ -668,8 +678,8 @@ export default function TaplyTemplate({
       `FN:${localProfile.name}`,
       `ORG:${localProfile.title || ''}`,
       photoLine, // Add the photo line here
-      visiblePhone ? `TEL;TYPE=CELL:${visiblePhone}` : '',
-      visibleEmail ? `EMAIL;TYPE=WORK:${visibleEmail}` : '',
+      localProfile.phone ? `TEL;TYPE=CELL:${localProfile.phone}` : '',
+      localProfile.email ? `EMAIL;TYPE=WORK:${localProfile.email}` : '',
       visibleAddress ? `ADR;TYPE=WORK:;;${visibleAddress}` : '',
       `URL:${mounted && typeof window !== 'undefined' ? window.location.href : ''}`,
       'END:VCARD',

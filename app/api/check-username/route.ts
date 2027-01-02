@@ -1,27 +1,9 @@
 import { NextResponse } from 'next/server'
 import { createSupabaseAdmin } from '@/lib/supabase-admin'
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { RESERVED_USERNAMES } from '@/lib/reserved-usernames'
 
 export const dynamic = 'force-dynamic'
-
-const RESERVED_USERNAMES = new Set([
-  'admin',
-  'dashboard',
-  'login',
-  'create',
-  'api',
-  'auth',
-  'reviews',
-  'c',
-  'card',
-  'student-card',
-  'onboarding',
-  'settings',
-  'robots.txt',
-  'sitemap.xml',
-  'manifest.webmanifest',
-  'shua',
-])
 
 const USERNAME_REGEX = /^[a-z0-9_-]{2,40}$/
 const RATE_LIMIT_WINDOW_SECONDS = 60

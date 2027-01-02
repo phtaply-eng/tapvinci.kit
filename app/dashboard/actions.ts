@@ -7,6 +7,7 @@ import { findLinkedPhysicalCard } from '@/lib/claim-card'
 import { pickPrimaryOwnedProfile } from '@/lib/profile-ownership'
 import { sendAdminProfileNotification } from '@/lib/admin-notifications'
 import { mergeGalleryWithExistingViews, normalizeGalleryItems } from '@/lib/gallery-utils'
+import { RESERVED_USERNAMES } from '@/lib/reserved-usernames'
 import type { ContactLead } from '@/lib/types'
 
 export type SupabaseErrorInfo = {
@@ -175,6 +176,15 @@ export async function saveDashboardProfileAction(input: {
   }
   if (!/^[a-z0-9_-]+$/.test(fixedUsername)) {
     const message = 'Username can only use letters, numbers, hyphens, and underscores.'
+    return {
+      ok: false,
+      authMissing: false,
+      error: message,
+      errorDetails: { code: 'VALIDATION', message },
+    }
+  }
+  if (RESERVED_USERNAMES.has(fixedUsername)) {
+    const message = 'This username is reserved. Please choose another link.'
     return {
       ok: false,
       authMissing: false,
@@ -664,6 +674,15 @@ export async function submitCompleteProfileOrderAction(input: {
   }
   if (!/^[a-z0-9_-]+$/.test(fixedUsername)) {
     const message = 'Username can only use letters, numbers, hyphens, and underscores.'
+    return {
+      ok: false,
+      authMissing: false,
+      error: message,
+      errorDetails: { code: 'VALIDATION', message },
+    }
+  }
+  if (RESERVED_USERNAMES.has(fixedUsername)) {
+    const message = 'This username is reserved. Please choose another link.'
     return {
       ok: false,
       authMissing: false,

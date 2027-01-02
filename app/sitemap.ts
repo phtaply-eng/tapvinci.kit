@@ -1,21 +1,8 @@
 import type { MetadataRoute } from 'next'
 import { createClient } from '@supabase/supabase-js'
+import { RESERVED_USERNAMES } from '@/lib/reserved-usernames'
 
 export const dynamic = 'force-dynamic'
-
-const RESERVED_USERNAMES = new Set([
-  'admin',
-  'dashboard',
-  'login',
-  'create',
-  'api',
-  'auth',
-  'c',
-  'card',
-  'reviews',
-  'student-card',
-  'shua',
-])
 
 const GUARANTEED_PUBLIC_DEMOS = ['shuashushu', 'tapvinci'] as const
 
@@ -97,6 +84,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.8,
+    },
+    {
+      url: `${base}/privacy`,
+      lastModified: now,
+      changeFrequency: 'yearly',
+      priority: 0.4,
+    },
+    {
+      url: `${base}/terms`,
+      lastModified: now,
+      changeFrequency: 'yearly',
+      priority: 0.4,
     },
     ...profileUrls,
   ]
